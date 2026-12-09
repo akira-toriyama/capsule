@@ -35,26 +35,13 @@ build = '''
 set -e
 swift build -c release --product prism
 rm -rf Prism.app
-mkdir -p Prism.app/Contents/MacOS Prism.app/Contents/Resources/bin
-# SwiftPM's GENERATED Bundle.module accessor probes exactly two paths:
-# Bundle.main.bundleURL/<name>.bundle and the absolute host .build path
-# (absent in the guest). Run from Contents/MacOS the bundleURL is the
-# .app ROOT — which codesign refuses to seal ("unsealed contents
-# present in the bundle root"; both dead ends measured 2026-08-04). So
-# reproduce the `swift run` shape prism is designed for INSIDE the
-# bundle: the real binary + resource bundles live side by side under
-# Contents/Resources/bin (a path Foundation treats as a bare/flat
-# launch, so bundleURL = that dir), and Contents/MacOS/prism is a shim
-# that execs it — verify.sh's app contract stays intact.
-cp .build/release/prism Prism.app/Contents/Resources/bin/prism
-for b in .build/release/*.bundle; do
-  cp -R "$b" Prism.app/Contents/Resources/bin/
-done
-cat > Prism.app/Contents/MacOS/prism <<'SHIM'
-#!/bin/sh
-exec "$(dirname "$0")/../Resources/bin/prism" "$@"
-SHIM
-chmod +x Prism.app/Contents/MacOS/prism
+mkdir -p Prism.app/Contents/MacOS
+# The binary is the whole payload: sill v9.0.0 and later embed the icon
+# files in source, and the build produces no resource bundle. If a
+# dependency ships a SwiftPM resource bundle again, read docs/design.md
+# §Still unproven before copying it in: that section records where the
+# generated accessor looks and the layout that carried one.
+cp .build/release/prism Prism.app/Contents/MacOS/prism
 cat > Prism.app/Contents/Info.plist <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

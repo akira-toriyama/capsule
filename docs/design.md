@@ -640,20 +640,28 @@ clone against facet `main` 4880c12):
   builds the sill worktree with `patched-deps = []`. First green run
   the same day: 268 AX elements in a fresh clone (peekaboo 3.9.4 saw 0
   on this same app, the t-c4pv measurement), fixture theme + WidgetPage
-  chrome asserted, bonus screenshot captured. Two constraints the run
-  surfaced, both encoded in the profile/driver comments:
+  chrome asserted, bonus screenshot captured. The run found two
+  constraints of a SwiftPM executable that ships a resource bundle.
+  Both applied to the profile until 2026-12-09 (t-vazn): sill v9.0.0
+  embeds its icon files in source and its build produces no resource
+  bundle, so the profile copies the binary to `Contents/MacOS` and the
+  driver matches `/Contents/MacOS/prism`, as every other driver does.
+  `make verify PROFILE=sill-prism` passed with that layout the same
+  day, again with 268 AX elements. The two constraints, as the
+  2026-08-04 run measured them:
   - **A pure-SwiftPM executable with resources resists .app packaging.**
     The generated `Bundle.module` accessor probes exactly two paths:
     `Bundle.main.bundleURL/<name>.bundle` and the absolute host
     `.build` path. Launched from `Contents/MacOS` the bundleURL is the
     bundle ROOT, which codesign refuses to seal ("unsealed contents
     present in the bundle root") — both candidates are dead ends. The
-    profile reproduces the `swift run` shape INSIDE the bundle: real
-    binary + resource bundles side by side under
+    layout that worked reproduces the `swift run` shape INSIDE the
+    bundle: real binary + resource bundles side by side under
     `Contents/Resources/bin/`, and `Contents/MacOS/<exe>` is a shim
     that execs it (Foundation then treats it as a flat launch, so the
     bundle is found beside the binary and everything stays sealed).
   - **The shim's un-normalized exec path is the process command line**
-    (`…/Contents/MacOS/../Resources/bin/prism`), so drivers must
-    pgrep/pkill on `Resources/bin/prism` — a `/Contents/Resources/…`
-    pattern silently never matches and reads as "app did not start".
+    (`…/Contents/MacOS/../Resources/bin/prism`), so a driver for that
+    layout must pgrep/pkill on `Resources/bin/prism` — a
+    `/Contents/Resources/…` pattern silently never matches and reads as
+    "app did not start".
