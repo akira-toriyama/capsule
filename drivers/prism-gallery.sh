@@ -17,9 +17,7 @@
 #      text here proves the raw walker closed the gap.
 
 drive() {
-  # Not "/Contents/Resources/…": the shim execs via "MacOS/../Resources",
-  # and the un-normalized path IS the process's command line.
-  launch_and_wait "Resources/bin/prism" "prism" || return 1
+  launch_and_wait "/Contents/MacOS/prism" "prism" || return 1
   app_log >"$ART/app.log"
 
   # First AX answer after launch can lag while the gallery builds its
@@ -38,6 +36,6 @@ drive() {
 
   snap_bonus prism-gallery
 
-  vm pkill -f "Resources/bin/prism" >/dev/null 2>&1 || true
+  vm pkill -f "/Contents/MacOS/prism" >/dev/null 2>&1 || true
   return 0
 }
