@@ -213,17 +213,27 @@ KEY="$HOME/.tart/capsule-ssh/id_ed25519"
 SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
           -o LogLevel=ERROR -o ConnectTimeout=5)
 
-# The loop exits on IP + port 22 both up; the post-loop guard must
-# check the same fact — an IP with a closed port used to slip through
-# and fail later in the first ssh with a worse message (t-gsen).
-IP="" SSH_UP=""
+# The loop exits once an ssh command has run in the guest, and the
+# post-loop guard checks that same fact (t-gsen). An open port 22 was
+# not enough: three times the first ssh after `nc -z` saw the port open
+# failed with "Connection timed out during banner exchange" (t-vazn,
+# t-0kj4). Each failed probe's error goes to ssh-wait.log; a refused
+# key ends the wait at once, since no retry changes it.
+IP="" SSH_UP="" SSH_ERR=""
 for _ in $(seq 1 60); do
   kill -0 "$TART_PID" 2>/dev/null || { echo "verify: tart run died — $RUNLOG" >&2; exit 1; }
   IP="$(tart ip "$VM" 2>/dev/null || true)"
-  [ -n "$IP" ] && nc -z -w 2 "$IP" 22 2>/dev/null && { SSH_UP=1; break; }
+  if [ -n "$IP" ]; then
+    SSH_ERR="$(ssh -n -o BatchMode=yes "${SSH_OPTS[@]}" "admin@$IP" true 2>&1)" \
+      && { SSH_UP=1; break; }
+    printf '%s %s\n' "$(date +%T)" "${SSH_ERR:-ssh failed with no message}" >>"$ART/ssh-wait.log"
+    case "$SSH_ERR" in *"Permission denied"*) break ;; esac
+  fi
   sleep 3
 done
-[ -n "$SSH_UP" ] || { echo "verify: $VM never became SSH-reachable — $RUNLOG" >&2; exit 1; }
+[ -n "$SSH_UP" ] || {
+  echo "verify: $VM never ran an ssh command${SSH_ERR:+ (last error: $SSH_ERR)} — $RUNLOG" >&2
+  exit 1; }
 say "clone up at $IP"
 
 # --- guest helpers (the driver's whole vocabulary) ------------------
