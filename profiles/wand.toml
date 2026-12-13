@@ -27,11 +27,10 @@ branch = "main"
 patched-deps = []
 
 # Host build. package.sh does its own `swift build -c release`, then
-# assembles and signs the bundle with the PERSISTENT cert — the harness
-# drives that bundle, never `.build/release/wand`, because an ad-hoc
-# re-sign drops the baked Accessibility grant.
-signing = "./setup-signing-cert.sh"
-build = "./package.sh"
+# assembles the bundle and signs it ad-hoc (CODESIGN_ID=-). The app needs
+# no signing identity in the guest (docs/design.md §An app the loop
+# launches needs no signing identity).
+build = "CODESIGN_ID=- ./package.sh"
 app = "Wand.app"
 
 # The fixture is config, not product: it lands in the guest HOME (the

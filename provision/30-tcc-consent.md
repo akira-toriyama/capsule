@@ -15,7 +15,7 @@ host is the opposite — always ask).
 **The core grants are automated**: `bake.sh` runs
 [`30-consent-core.sh`](30-consent-core.sh) (ssh-context AX + Screen
 Recording via `sshd-keygen-wrapper`, state-verified after every click).
-The steps below document the mechanism and the per-app variant.
+The steps below are what `30-consent-core.sh` automates.
 
 ## Do this once, on the base VM, BEFORE snapshotting
 
@@ -28,23 +28,20 @@ The steps below document the mechanism and the per-app variant.
    `admin`). For **Screen Recording** add the same binary by hand:
    `+` → ⌘⇧G → type `/usr/libexec/sshd-keygen-wrapper` → Enter ×2 — it
    lands pre-enabled with no password prompt.
-3. Launch a `package.sh`-signed `Wand.app` once (`open ~/Wand.app` over
-   SSH); macOS opens the Accessibility pane with **Wand** listed —
-   toggle ON over VNC. TCC keys this to the signing cert, so it survives
-   rebuilds *and* runs from other paths (the gate launched it from the
-   RO virtiofs share). **The core bake no longer does this**: a
-   host-signed app launched as a child of the SSH session inherits the
-   `sshd-keygen-wrapper` grant, so there is no per-app TCC step — see
-   docs/design.md §Verify loop.
-4. Verify with `peekaboo permissions status --all-sources` (everything
+3. Verify with `peekaboo permissions status --all-sources` (everything
    Granted), then `tart stop` → this becomes the reusable base.
+
+There is no per-app step: an app launched as a child of the SSH session
+is covered by the ssh-context grant even when it is signed ad-hoc
+(docs/design.md §An app the loop launches needs no signing identity).
 
 ## What survives, what doesn't
 
-- **Accessibility** grants survive the bake, the clone, and app
-  rebuilds (csreq-keyed, on-disk, no periodic re-prompt). Human-zero
-  **forever**.
+- **Accessibility** grants survive the bake, the clone, and any app
+  rebuild: they belong to `sshd-keygen-wrapper`, live on disk, and have
+  no periodic re-prompt. Human-zero **forever**.
 - **Screen Recording** re-confirms on a macOS Sequoia/Tahoe ~monthly
   cadence that only MDM suppresses → re-bake monthly, OR run the
-  **AX-only** verification tier (peekaboo `see` + wand's own tap), which
-  needs no Screen Recording at all. Default acceptance to the AX tier.
+  **AX-only** verification tier (`capsule-ax-dump` plus the app's own
+  log), which needs no Screen Recording at all. Default acceptance to
+  the AX tier.

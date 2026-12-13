@@ -2,7 +2,7 @@
 # capsule driver: perch — hint-proof through perch's own AX reader.
 #
 # Sourced by verify.sh, which has already cloned a consented VM, shared
-# the host-signed Perch.app read-only, and installed
+# the host-built Perch.app read-only, and installed
 # fixtures/perch-hints.toml at ~/.config/perch/config.toml. Everything
 # below runs on the HOST through verify.sh's helpers.
 #

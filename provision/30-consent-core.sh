@@ -7,9 +7,11 @@
 # What it grants (and why this is the core, gate-proven 2026-08-03):
 #   /usr/libexec/sshd-keygen-wrapper is macOS's TCC responsible process
 #   for everything run over SSH. Granting it Accessibility + Screen
-#   Recording arms EVERY ssh-driven tool (peekaboo, capsule-click) in
-#   one move. Per-app grants (e.g. Wand's own event tap) are a
-#   per-profile step, not core.
+#   Recording arms EVERY tool started as a child of the SSH session
+#   (peekaboo, capsule-click) in one move. The app under test is covered
+#   by the same Accessibility grant, even when it is signed ad-hoc. No step
+#   grants an app on its own (docs/design.md §An app the loop launches
+#   needs no signing identity).
 #
 # Mechanism: the VM runs with Virtualization.framework's VNC server
 # (`tart run --vnc-experimental`, no host window) and vncdotool drives

@@ -2,7 +2,7 @@
 # capsule driver: facet — tree sidebar env-proof.
 #
 # Sourced by verify.sh, which has already cloned a consented VM, shared
-# the host-signed Facet.app read-only, and installed
+# the host-built Facet.app read-only, and installed
 # fixtures/facet-tree.toml as the guest's ~/.config/facet/config.toml.
 # Everything below runs on the HOST and reaches the guest through
 # verify.sh's helpers (vm, vmsh, pb, launch_and_wait, ax_wait,

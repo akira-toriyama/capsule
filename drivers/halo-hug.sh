@@ -2,7 +2,7 @@
 # capsule driver: halo — hug-proof by frame math + hot-reload.
 #
 # Sourced by verify.sh, which has already cloned a consented VM, shared
-# the host-signed Halo.app read-only, and installed fixtures/halo-hug.toml
+# the host-built Halo.app read-only, and installed fixtures/halo-hug.toml
 # at ~/.config/halo/config.toml. Everything below runs on the HOST
 # through verify.sh's helpers.
 #

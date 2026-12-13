@@ -23,11 +23,11 @@ branch = "main"
 patched-deps = []
 
 # Host build. package.sh does `swift build -c release`, assembles
-# Perch.app and signs with the persistent cert from .signing-id —
-# perch's keytap + AX walker are TCC-gated, and in the guest the grant
-# rides the sshd-keygen-wrapper responsibility as with wand and chord.
-signing = "./setup-signing-cert.sh"
-build = "./package.sh"
+# Perch.app and signs it ad-hoc (CODESIGN_ID=-). perch's keytap + AX
+# walker are TCC-gated, and in the guest they are covered by the grant
+# of sshd-keygen-wrapper even when the app is signed ad-hoc
+# (docs/design.md §An app the loop launches needs no signing identity).
+build = "CODESIGN_ID=- ./package.sh"
 app = "Perch.app"
 
 # The fixture is config, not product: perch reads exactly
