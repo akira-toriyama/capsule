@@ -2,7 +2,7 @@
 # capsule driver: wand — tome panel env-proof.
 #
 # Sourced by verify.sh, which has already cloned a consented VM, shared
-# the host-signed Wand.app read-only, and installed fixtures/wand-tome.toml
+# the host-built Wand.app read-only, and installed fixtures/wand-tome.toml
 # as the guest's ~/.config/wand/config.toml. Everything below runs on the
 # HOST and reaches the guest through verify.sh's helpers (vm, pb, click,
 # launch_and_wait, ax_dump, assert_labels, snap_bonus, app_log, fail, say).
@@ -20,17 +20,26 @@ TOME_Y=384
 
 drive() {
   launch_and_wait "/Contents/MacOS/wand" "wand" || return 1
-  # The daemon installs its event tap during startup; the tap verdict is
-  # a log line, so the log is read only after startup has had a beat.
-  sleep 3
-  app_log >"$ART/app.log"
 
-  # The signed-bundle invariant, asserted rather than assumed: an ad-hoc
-  # re-signed binary loses the baked AX grant and the tap refuses to open.
+  # The tap verdict, asserted rather than assumed. wand logs one line per
+  # tap, the tome tap last. On 2026-12-13 a single read 3 s after the
+  # process appeared found the log empty while the guest's log later
+  # held both tap lines, so a check for "tapCreate failed" alone passed
+  # on an empty log. Poll until the tome tap reports, then require that
+  # it installed.
+  for _ in $(seq 1 15); do
+    app_log >"$ART/app.log"
+    grep -q -e "tapCreate failed" -e "tome-tap: installed" "$ART/app.log" && break
+    sleep 1
+  done
   if grep -q "tapCreate failed" "$ART/app.log"; then
-    fail "event tap refused — the baked AX grant did not apply to this bundle"
+    fail "event tap refused — the ssh-context AX grant did not reach wand (see $ART/app.log)"
     return 1
   fi
+  grep -q "tome-tap: installed" "$ART/app.log" || {
+    fail "wand never reported its tome tap (see $ART/app.log)"
+    return 1
+  }
 
   click "$TOME_X" "$TOME_Y" middle
   sleep 2

@@ -24,12 +24,10 @@ branch = "main"
 patched-deps = []
 
 # Host build. package.sh does `swift build -c release`, assembles
-# Halo.app and signs with the persistent cert from .signing-id. halo
-# itself only touches AX APIs when shake=true (the fixture says false),
-# but the persistent identity keeps the family invariant: nothing in a
-# verify run is ad-hoc except prism, which holds no grants.
-signing = "./setup-signing-cert.sh --silent"
-build = "./package.sh"
+# Halo.app and signs it ad-hoc (CODESIGN_ID=-). The app needs no signing
+# identity in the guest (docs/design.md §An app the loop launches needs
+# no signing identity).
+build = "CODESIGN_ID=- ./package.sh"
 app = "Halo.app"
 
 # The fixture is config, not product: halo reads exactly

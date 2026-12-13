@@ -1,24 +1,25 @@
 #!/usr/bin/env bash
 # capsule/verify.sh — the DAILY loop: build the product on the HOST,
-# clone a fresh ephemeral VM from the baked base, share the signed
-# bundle read-only, drive the GUI headlessly, capture the result, and
-# destroy the clone.
+# clone a fresh ephemeral VM from the baked base, share the bundle
+# read-only, drive the GUI headlessly, capture the result, and destroy
+# the clone.
 #
 #   usage: ./verify.sh <base-image> <profile.toml>
 #   env:   CAPSULE_KEEP=1   keep the clone (and leave it running) for
 #                           post-mortem SSH instead of deleting it
 #          CAPSULE_NO_BUILD=1  reuse the last host build (fast iteration
-#                           on a driver; skips signing + build)
+#                           on a driver; skips the build)
 #
 # Shape (each stage's WHY is in docs/design.md):
 #   1. profile   — per-app variable surface, parsed on the host
 #   2. host build — a DETACHED git worktree of the app repo under
 #      ~/.tart/capsule-work/<name>, so the loop never checks out a
 #      branch in the tree a human/other session is using (the
-#      cross-session collision capsule exists to remove), signed with
-#      the persistent cert (ad-hoc re-signing drops the TCC grant)
+#      cross-session collision capsule exists to remove). Every
+#      profile builds its app ad-hoc: the app needs no signing
+#      identity in the guest
 #   3. stage      — the ONLY thing the guest sees: a small directory
-#      holding the signed bundle + fixture, shared :ro over virtiofs
+#      holding the bundle + fixture, shared :ro over virtiofs
 #   4. clone/run  — APFS copy-on-write clone, --no-graphics, pinned
 #      1024x768 (display-refit would silently move every coordinate)
 #   5. drive      — profiles/<x>.toml names a drivers/<x>.sh that gets
@@ -74,7 +75,6 @@ NAME="$(pf .name)"
 WORKTREE="$(pf .worktree)"
 BRANCH="$(pf .branch)"
 APP="$(pf .app)"
-SIGNING="$(pf .signing)"
 BUILD="$(pf .build)"
 FIXTURE="$(pf .fixture)"
 FIXTURE_DEST="$(pf '.["fixture-dest"]')"
@@ -135,12 +135,6 @@ if [ "${CAPSULE_NO_BUILD:-}" != "1" ]; then
     (cd "$WORK" && swift package edit "${dep%%=*}" --path "$dep_path")
   done < <(pfa '.["patched-deps"]')
 
-  # The persistent self-signed cert: TCC keys the grant to the signing
-  # identity, so an ad-hoc re-sign would drop it. Idempotent.
-  if [ -n "$SIGNING" ]; then
-    (cd "$WORK" && bash -c "$SIGNING") >"$ART/signing.log" 2>&1 \
-      || { echo "verify: signing step failed (see $ART/signing.log)" >&2; exit 1; }
-  fi
   (cd "$WORK" && bash -c "$BUILD") >"$ART/build.log" 2>&1 \
     || { echo "verify: build failed (see $ART/build.log)" >&2; exit 1; }
 else
@@ -154,13 +148,15 @@ STAGE="$HOME/.tart/capsule-stage/$NAME"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 ditto "$WORK/$APP" "$STAGE/$APP"          # ditto preserves the signature
 codesign --verify --strict "$STAGE/$APP" 2>>"$ART/build.log" || {
-  echo "verify: staged $APP failed codesign --verify — the baked AX" >&2
-  echo "        grant would not apply; see $ART/build.log" >&2; exit 1; }
+  echo "verify: staged $APP failed codesign --verify — the build left it" >&2
+  echo "        unsigned or changed it after signing; see $ART/build.log" >&2; exit 1; }
 # No early `exit` in the awk: closing the pipe early would SIGPIPE
 # codesign, and `set -o pipefail` turns that into a failed run.
 SIGN_ID="$(codesign -dv --verbose=2 "$STAGE/$APP" 2>&1 |
-             awk -F= '/^Authority=/ && !a {a=$2} END{print a}')"
-say "staged $APP (signed: ${SIGN_ID:-ad-hoc?})"
+             awk -F= '/^Authority=/ && !a {a=$2}
+                      /^Signature=adhoc/ {h=1}
+                      END {print (a ? a : (h ? "ad-hoc" : "?"))}')"
+say "staged $APP (signed: $SIGN_ID)"
 [ -n "$FIXTURE" ] && cp "$FIXTURE" "$STAGE/fixture.toml"
 
 EXE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' \
@@ -252,10 +248,11 @@ vmget() { scp -q "${SSH_OPTS[@]}" "admin@$IP:$1" "$2"; }
 pb()    { vm "$PB" "$@"; }
 click() { vm "$CLICK" "$1" "$2" "${3:-middle}"; }
 
-# Launch the SIGNED bundle as a direct child of the SSH session — never
-# via `open`. Launch Services would re-parent it to launchd and it
-# would lose the sshd-keygen-wrapper TCC responsibility that carries
-# the baked Accessibility grant.
+# Launch the bundle as a direct child of the SSH session — never via
+# `open`. Launch Services would re-parent it to launchd and it would
+# lose the sshd-keygen-wrapper TCC responsibility that carries the baked
+# Accessibility grant (measured 2026-12-13: the same ad-hoc Wand.app
+# that taps as an SSH child got `tapCreate failed` through `open`).
 launch_app() {
   local env_kv=() e envq=""
   while IFS= read -r e; do [ -n "$e" ] && env_kv+=("$e"); done < <(pfa '.["launch-env"]')

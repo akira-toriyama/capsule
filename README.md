@@ -28,8 +28,8 @@ tart run  --no-graphics --dir=capsule:~/.tart/capsule-stage/<x>:ro <ephemeral>
 tart delete <ephemeral>           # reclaims only the delta
 ```
 
-The share is one directory — the staged, signed bundle plus its
-fixture — and nothing else from the host.
+The share is one directory — the staged bundle plus its fixture — and
+nothing else from the host.
 
 Always `export TART_NO_AUTO_PRUNE=1` around the loop — a bare
 `tart clone`/`pull` auto-prunes the OCI cache (100 GB LRU default) and
@@ -64,8 +64,8 @@ make verify PROFILE=wand  # daily: host build -> clone -> drive -> assert -> des
 ```
 
 `make verify PROFILE=<x>` builds the app from a detached worktree,
-signs it with the persistent cert, clones the baked base, launches the
-bundle from a read-only share in a `--no-graphics` VM, drives it
+signs it ad-hoc, clones the baked base, launches the bundle from a
+read-only share in a `--no-graphics` VM, drives it
 (wand: `capsule-click` middle-clicks the tome open), asserts, captures
 the pixels, and destroys the clone — no consent prompts, no host
 windows, nothing typed by hand.
@@ -88,12 +88,13 @@ alone), `screenshot` (AX gate plus a bonus pixel artifact — Screen
 Recording re-confirms ~monthly, so pixels never fail a run), or
 `daemon` (no AX surface at all; the app's own control channel gates).
 
-The load-bearing surprise: **the app inherits the ssh-context
-Accessibility grant**, so there is no per-app TCC bake — as long as the
-signed bundle is launched as a child of the SSH session and never via
-`open`. That and every other measured fact (AX answers ~25 s before the
-screen composites; the consent alert covers the row it is trying to
-toggle; System Settings relaunches in every clone) are recorded in
+**The app inherits the ssh-context Accessibility grant**, even when it
+is signed ad-hoc, so there is no per-app TCC bake and no signing
+identity. The condition is the launch: the bundle starts as a child of
+the SSH session, never via `open`. Both facts and every other measured
+one (AX answers ~25 s before the screen composites; the consent alert
+covers the row it is trying to toggle; System Settings relaunches in
+every clone) are recorded in
 [docs/design.md](docs/design.md) §Verify loop; the gate classes are
 measured in §The gate taxonomy.
 

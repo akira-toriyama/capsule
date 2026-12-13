@@ -24,13 +24,9 @@ branch = "main"
 patched-deps = []
 
 # prism is `swift run`-shaped upstream (no bundle in the repo), but the
-# harness contract is a signed .app (verify.sh stages + codesigns it),
-# so the build assembles a minimal bundle here. Ad-hoc signing is fine:
-# prism USES no TCC-gated API — the AX reader is capsule-ax-dump, whose
-# grant rides the baked sshd-keygen-wrapper responsibility, so nothing
-# is keyed to prism's own signing identity (unlike wand/facet, whose
-# persistent certs protect grants THEY hold).
-signing = ""
+# harness contract is a signed .app (verify.sh stages it and checks its
+# seal with codesign --verify), so the build assembles a minimal bundle
+# here and signs it ad-hoc, like every profile.
 build = '''
 set -e
 swift build -c release --product prism

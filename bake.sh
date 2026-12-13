@@ -13,7 +13,9 @@
 #   3. provision/30-consent-core.sh — bakes the ssh-context TCC grants
 #      (Accessibility + Screen Recording for sshd-keygen-wrapper) over
 #      VNC, then shuts the VM down -> reusable consented base.
-# Per-app grants (e.g. Wand's own AX) are a per-profile step, not core.
+# No step grants an app on its own: an app started as a child of the
+# SSH session is covered by these grants (docs/design.md §An app the loop
+# launches needs no signing identity).
 set -euo pipefail
 cd "$(dirname "$0")"
 

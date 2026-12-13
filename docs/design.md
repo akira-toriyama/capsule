@@ -92,13 +92,19 @@ missed it.
   status is history.
 
 ### TCC grants + signing (the "human-zero" premise)
-- TCC's access check is the **csreq** code-signing-requirement blob =
-  **signing identity** (bundle id + team/leaf cert), with **zero**
-  hardware binding. → *Corrects the prior premise that a clone's "new
-  random MAC/UUID" could invalidate grants — doubly wrong: `tart clone`
-  **preserves** identity by default (randomization is an explicit `tart
-  set --random-mac --random-serial` opt-in), AND TCC isn't
-  hardware-keyed.*
+- A grant matches its client by the client's code-signing requirement
+  (**csreq**), which is its **signing identity** (bundle id + team/leaf
+  cert). The match has **zero** hardware binding. → *Corrects the prior
+  premise that a clone's "new random MAC/UUID" could invalidate grants
+  — doubly wrong: `tart clone` **preserves** identity by default
+  (randomization is an explicit `tart set --random-mac --random-serial`
+  opt-in), AND TCC isn't hardware-keyed.*
+- The grant TCC checks belongs to the **responsible process**. For a
+  process started as a child of the SSH session, the responsible
+  process is `/usr/libexec/sshd-keygen-wrapper`. Such an app is
+  covered by the ssh-context grant even when it is signed ad-hoc. The same app
+  launched through Launch Services (`open`, ppid 1) gets no grant (§An
+  app the loop launches needs no signing identity).
 - TCC state is on-disk SQLite (system db `/Library/Application
   Support/com.apple.TCC/TCC.db` for both Accessibility and Screen
   Recording), so it **rides along in a baked disk image** and survives
@@ -120,15 +126,9 @@ missed it.
   MDM/PPPC needs a supervised enrolled device and still can't silently
   allow Screen Recording. → the only viable mechanism is
   **bake-by-in-VM-consent** (pre-authorized).
-- wand's persistent self-signed cert lives in the login keychain
-  (password-bound software key, not hardware/Secure-Enclave) → survives
-  clone. peekaboo is Developer-ID signed (team `Y5PE65HELJ`) → its grant
-  survives upgrades too.
-- **The signed-bundle invariant:** a fresh `swift build` inside the VM
-  ad-hoc re-signs wand and **drops** the baked AX grant
-  (`event-tap: tapCreate failed`) — the same trap wand documents for the
-  host. The harness must drive the `package.sh`-signed bundle, never
-  `.build/debug/wand`.
+- **The apps need no signing identity.** No recipe step installs
+  one in the image, and every profile builds its app ad-hoc (§An app
+  the loop launches needs no signing identity).
 
 ### peekaboo (the GUI-verification CLI)
 - No middle-click / arbitrary button through peekaboo HEAD 3.9.4 →
@@ -156,9 +156,9 @@ missed it.
   loop costs seconds.
 - Get the working tree in via `tart run --dir=<path>:ro` (virtiofs;
   auto-mounts to `/Volumes/My Shared Files`). **Build on the host**
-  (native arm64, signed with the persistent cert), share the product
-  read-only — keeps the baked image toolchain-free. Don't run
-  write-heavy builds over the virtiofs mount.
+  (native arm64, signed ad-hoc), share the product read-only — keeps
+  the baked image toolchain-free. Don't run write-heavy builds over the
+  virtiofs mount.
 - **Footgun:** `tart clone`/`pull` auto-prune the OCI cache (100 GB LRU
   default) — a naive clone could silently evict your other VMs,
   including `capsule-base` itself. Always set `TART_NO_AUTO_PRUNE=1` in
@@ -321,7 +321,7 @@ base baked the same day by `make bake`.
 | stage | where | what |
 |---|---|---|
 | profile | host | `profiles/<x>.toml` = the per-app variable surface (`yq -p toml`) |
-| build | host | detached git worktree → persistent cert → signed `.app` |
+| build | host | detached git worktree → ad-hoc-signed `.app` |
 | stage | host | `~/.tart/capsule-stage/<x>/` — the only thing the guest sees |
 | clone | host | `tart clone` + `--display 1024x768 --no-display-refit` |
 | reset | guest | assert user activity, quit the leftover consent UI |
@@ -348,13 +348,15 @@ The cost is that **uncommitted work is not verified** — commit first.
 
 ### Verified this run (each one changed the code)
 
-- **A host-signed app inherits the ssh-context AX grant.** `capsule-base`
-  carries grants for `sshd-keygen-wrapper` only — nothing ever granted
-  `Wand.app` anything in this image — yet the event tap installed and
-  the middle-click opened the tome. So the gate's per-app grant was not
-  load-bearing, and **no per-app TCC bake is needed**: launch the signed
-  bundle as a direct child of the SSH session. It must *not* go through
-  `open`, which re-parents it to launchd and drops that responsibility.
+- **An app started as a child of the SSH session inherits the
+  ssh-context AX grant.**
+  `capsule-base` carries grants for `sshd-keygen-wrapper` only — nothing
+  ever granted `Wand.app` anything in this image — yet the event tap
+  installed and the middle-click opened the tome. So the gate's per-app
+  grant was not load-bearing, and **no per-app TCC bake is needed**:
+  launch the bundle as a direct child of the SSH session. It must *not*
+  go through `open`, which re-parents it to launchd and drops that
+  responsibility.
 - **AX answers ~25 s before the screen composites.** In a fresh clone
   SSH is up at t+10 s with Dock, Finder, menu-bar AX and window lists
   all live — while `peekaboo image` still returns the 22 KB **boot
@@ -393,6 +395,45 @@ The cost is that **uncommitted work is not verified** — commit first.
   writes both the JSON and the extracted text; drivers assert on the
   text, because peekaboo's schema is not a contract and the fixture's
   labels are.
+
+### An app the loop launches needs no signing identity (2026-12-13)
+
+An app started as a child of the SSH session is covered by the
+ssh-context grant even when it is signed ad-hoc, so every profile builds
+its app ad-hoc. Measured in fresh clones of one `capsule-base` (guest macOS
+26.5), each bundle signed ad-hoc (`Signature=adhoc`, no `Authority`
+line):
+
+| app | launch | result |
+|---|---|---|
+| wand | SSH child | PASS: `/tmp/wand.log` says `event-tap: installed` and `tome-tap: installed`; the tome opened |
+| chord | SSH child | PASS: `query --status` says `ax_granted: true` and `input_monitoring_granted: true` |
+| wand, the same bundle in the same clone | `open -n`, ppid 1 | `AX: not yet trusted`, then `tapCreate failed` for both taps |
+| all ten profiles, one sequential run | SSH child | PASS for each; `verify.sh` printed `signed: ad-hoc` for every staged bundle |
+
+The third row shows that an app launched through Launch Services is not
+covered by the ssh-context grant. The base image holds no grant for the app
+itself.
+
+The reasoning behind the persistent certs never applied to an app the
+loop launches. Until 2026-12-13 every profile but sill-prism ran the
+app's `setup-signing-cert.sh` and signed with the app's persistent
+self-signed cert, on the reasoning that TCC keys the grant to the
+signing identity and an ad-hoc re-sign would drop it. That reasoning
+concerns an app that is its own responsible process, such as one
+started through Launch Services. Until 2026-12-13 this file also stated
+that a fresh `swift build` inside the VM loses the AX grant
+(`event-tap: tapCreate failed`); that statement did not say how the
+binary was launched.
+
+Profiles have no `signing` key, so a run calls no
+`setup-signing-cert.sh`. Each build line forces an ad-hoc signature.
+Most set `CODESIGN_ID=-`. chord's `package.sh` reads no `CODESIGN_ID`,
+so chord's build line forces the ad-hoc signature by removing
+`.signing-id`. The removal is needed because a worktree that an earlier
+run signed still holds that file. sill-prism's build runs
+`codesign --sign -` itself. No key from the host's login keychain signs
+the app.
 
 ### `patched-deps` — proven, and it must point at a capsule-owned clone
 
@@ -507,12 +548,12 @@ app" claim from design into measurement.
 
 | file | role | copy from wand, then change |
 |---|---|---|
-| `profiles/<app>.toml` | the per-app variable surface | `worktree`/`branch` → the app repo + ref; `app` → its bundle name; `signing`/`build` → its cert + package scripts; `fixture-dest` → the config path the app reads; `launch-env` → its debug env var |
+| `profiles/<app>.toml` | the per-app variable surface | `worktree`/`branch` → the app repo + ref; `app` → its bundle name; `build` → its package script, forced to sign ad-hoc (§An app the loop launches needs no signing identity); `fixture-dest` → the config path the app reads; `launch-env` → its debug env var |
 | `drivers/<app>-<x>.sh` | `drive()` = `launch_and_wait`, poke, `ax_wait` + `assert_labels`, `snap_bonus` | the poke (wand: middle-click; facet: a client-mode `--view tree` invocation of the same binary) and the AX assert (the fixture's labels); everything else is the shared helpers, never a per-driver copy |
 | `fixtures/<app>-<x>.toml` | a COMPLETE app config making the GUI deterministic | declare named, unmistakable content (facet: two labeled workspaces) so the assert proves *this* config rendered, not any default |
 
 What generalized without change: the detached-worktree host build, the
-persistent-cert signing step, the `:ro` share, launch-as-SSH-child
+`:ro` share, launch-as-SSH-child
 (the AX grant applied to facet exactly as it did to wand — second data
 point for "no per-app TCC bake"), the fixture install, and the
 artifact/verdict plumbing.

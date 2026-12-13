@@ -31,7 +31,7 @@ renaming a term lands in the same PR as the code change (house rule).
   over a read-only share.
 - **variable surface** — the per-app bits a **profile** parameterizes:
   which repo/worktree/branch to run, local dependency overrides, the
-  fixture config, the persistent signing cert, and the driver script.
+  build command, the fixture config, and the driver script.
 - **profile** — a `profiles/<app>.toml` capturing one app's variable
   surface. `profiles/wand.toml` is the worked example.
 - **fixture** — a complete, self-contained app config used for an
@@ -40,12 +40,14 @@ renaming a term lands in the same PR as the code change (house rule).
   Packer bake: prove one headless vertical slice by hand first. Passed
   2026-08-03 and superseded by `make bake`; kept as a term because
   design.md records its result.
-- **two-tier verify** — **AX-only** (peekaboo `inspect-ui`, *not* `see`
-  — the window pipeline filters out non-activating panels — plus the
-  app's own event-tap log) is human-zero *forever*; **screenshot**
-  (peekaboo `image --mode screen`) is human-zero only within the
-  Screen-Recording ~monthly re-confirm window. Default acceptance to the
-  AX tier.
-- **the signed-bundle invariant** — always drive the `package.sh`-signed
-  `.app`, never a raw `swift build` binary: ad-hoc re-signing drops the
-  baked AX grant (`event-tap: tapCreate failed`).
+- **two-tier verify** — **AX-only** (capsule's own AX walker
+  `capsule-ax-dump`, plus the app's own log) is human-zero *forever*;
+  **screenshot** (peekaboo `image --mode screen`) is human-zero only
+  within the Screen-Recording ~monthly re-confirm window. Default
+  acceptance to the AX tier.
+- **ssh-context grant** — the TCC grants that `sshd-keygen-wrapper`
+  holds in the base image: Accessibility and Screen Recording, from the
+  bake. A process started as a child of an SSH session is covered by
+  them, the app under test included, even when it is signed ad-hoc. An app
+  started through Launch Services (`open`) does not. design.md records
+  the measurements.

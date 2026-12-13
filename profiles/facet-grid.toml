@@ -23,12 +23,10 @@ branch = "main"
 patched-deps = []
 
 # Host build. package.sh does `swift build -c release`, assembles
-# Facet.app and signs it with the PERSISTENT cert from .signing-id
-# (written by setup-signing-cert.sh, idempotent) — the harness drives
-# that bundle, never `.build/release/facet`, because an ad-hoc re-sign
-# drops the baked Accessibility grant.
-signing = "./setup-signing-cert.sh --silent"
-build = "./package.sh"
+# Facet.app and signs it ad-hoc (CODESIGN_ID=-). The app needs no signing
+# identity in the guest (docs/design.md §An app the loop launches needs
+# no signing identity).
+build = "CODESIGN_ID=- ./package.sh"
 app = "Facet.app"
 
 # Same fixture as the tree profile: the grid must show the SAME two named

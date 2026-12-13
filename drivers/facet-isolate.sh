@@ -2,7 +2,7 @@
 # capsule driver: facet — isolate-desktop gate (tree only; grid / rail refused).
 #
 # Sourced by verify.sh, which has already cloned a consented VM, shared
-# the host-signed Facet.app read-only, and installed
+# the host-built Facet.app read-only, and installed
 # fixtures/facet-isolate.toml as the guest's ~/.config/facet/config.toml.
 # Everything below runs on the HOST through verify.sh's helpers.
 #

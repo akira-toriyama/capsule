@@ -2,7 +2,7 @@
 # capsule driver: chord — daemon config-proof over the query socket.
 #
 # Sourced by verify.sh, which has already cloned a consented VM, shared
-# the host-signed Chord.app read-only, and installed
+# the host-built Chord.app read-only, and installed
 # fixtures/chord-bindings.toml at ~/.config/chord/config.toml (the one
 # path chord reads). Everything below runs on the HOST through
 # verify.sh's helpers.
