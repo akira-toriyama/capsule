@@ -274,10 +274,13 @@ prompts and zero host windows.
 Design decisions this run settled:
 
 - **The guest stays toolchain-free.** peekaboo (whole Cellar dir, so
-  `@rpath` dylibs ride along) and the host-compiled `capsule-click` are
-  shipped in as binaries; `provision/10-clt.sh` is explicitly NOT part
-  of the core bake. Apps are built and signed on the host and arrive
-  over a read-only share, and JSON is parsed on the host.
+  `@rpath` dylibs ride along) and the host-compiled helpers are
+  shipped in as binaries; `capsule-click` left the image on 2026-12-15
+  and rides the share instead, compiled by `verify.sh` each run (§A
+  synthetic event needs its sender alive). `provision/10-clt.sh` is
+  explicitly NOT part of the core bake. Apps are built and signed on
+  the host and arrive over a read-only share, and JSON is parsed on the
+  host.
 - **A per-host SSH key** (`~/.tart/capsule-ssh/`, generated on first
   bake, never in git) is seeded by the recipe, so the daily loop and
   the consent script drive VMs without password auth.
@@ -570,8 +573,8 @@ What did NOT generalize — found by this run, fixed in capsule:
   blocker is peekaboo's walker, not the app's AX. This also explains
   icebox t-c4pv ("prism has 0 UI elements") — prism is SwiftUI too.
   The AX tier now runs on capsule's own walker,
-  `helpers/ax-dump.swift` → `capsule-ax-dump`, baked into the image
-  beside `capsule-click`; peekaboo remains the pixels + permissions
+  `helpers/ax-dump.swift` → `capsule-ax-dump`, baked into the image;
+  peekaboo remains the pixels + permissions
   tool. (Setting `AXEnhancedUserInterface` on the app was tried first
   and rejected with AXError −25208 — not a viable workaround.)
 - **An app whose GUI is custom-drawn has no AX tier at all.** facet
@@ -707,6 +710,50 @@ section editors) measured two things the AX-only profiles never hit:
   (facet t-2d89), and facet-edit's step 7 fails when any window from
   `/System/` took key from an editor, so the opt-out cannot regress behind
   a lucky timing.
+
+### A synthetic event needs its sender alive (facet-edit, t-n52k, 2026-12-15)
+
+facet-edit's step 3 (a right-click on a tag manager row, then Rename)
+failed on facet `main` d1362e9, with the facet and sill code that had
+passed capsule#29's run 8. Measured on the host Mac under load (load
+average 30-108 on 12 cores, two VMs up):
+
+- **The lab lost the click, not facet.** With facet's FACET_DEBUG
+  mouse-down trace (facet#512), each failing run logged the row hover
+  before and the Return after, and no right mouse-down: the event never
+  reached any app. The old helper failed step 3 in 3 of 12 counted runs.
+- **The window server drops an event whose sender has exited.** The
+  guest's unified log of a failing run: tccd `No such process` /
+  `Failed to create attribution chain` for the capsule-click pid (the
+  PostEvent check walks the responsibility chain up to
+  `sshd-keygen-wrapper`), then SkyLight `Sender is prohibited from
+  synthesizing events` once per event the run posted: both moves, the
+  down and the up. The sender is checked when the window server takes
+  the event, not when it is posted. The old helper posted the down,
+  slept 40 ms, posted the up and exited; the guest stalled for 1.3-1.75 s
+  at a time ("Timer delayed by 1.51s"), so taking an event could outlast
+  the sender.
+- **The sender can see when an event was taken.**
+  `CGEventSource.counterForEventType(.hidSystemState, eventType:)` and
+  `buttonState` move at the same moment (to 0.1 ms), and the app's
+  `NSEvent` timestamp is that moment. A probe helper that waited for the
+  counter passed 5 runs of 5; its step-3 mouse-downs were taken after
+  35.9, 325.7, 1.6, 12.0 and 162.4 ms, and the old helper would have lost
+  the two slow ones.
+- Rule: **a helper that posts a synthetic event stays alive until the
+  window server has taken it.** `capsule-click` waits for each event's
+  counter after posting it (exit 4 after 10 s), and facet-edit checks its
+  exit status, so a lost click is reported as the lab's failure instead
+  of a verdict on the app. When no menu follows a delivered click,
+  facet-edit names which side lost it from facet's trace.
+- **The helper rides the share, not the image.** Baked, a helper fix
+  waits for the next bake. `verify.sh` compiles `helpers/click.swift` on
+  the host (cached by source hash under `~/.tart/capsule-helpers/`) and
+  copies it into the stage. The ssh-context grant covers a binary
+  started over SSH wherever it lives: the probe ran from `/tmp`.
+- Unverified: peekaboo `type` (the drivers' `keys`) posts key events and
+  exits the same way. No lost key has been traced to it, but under the
+  same load it could lose one.
 
 ### Still unproven
 
