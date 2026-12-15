@@ -36,7 +36,7 @@
 # same driver measures main as the baseline). A step whose precondition is
 # missing (no panel frame, no row) stops the run.
 #
-# Nothing asserted follows a capture (the capture alert takes focus 10-16 s
+# Nothing asserted follows a capture (the capture alert takes focus 4-16 s
 # later, docs/design.md "Keys into an app that takes key"). facet captures
 # too: the preview is a ScreenCaptureKit capture, so it is the last
 # asserted step, and the fixture turns facet's background thumbnail capture
@@ -459,8 +459,9 @@ SAMPLER
   done
 
   # --- 6. preview of a parked window ---------------------------------------------
-  # Last of the asserted steps: the capture it makes can raise the private
-  # window picker alert, which takes focus 10-16 s later.
+  # Last of the asserted steps: the capture it makes raises the private
+  # window picker alert, which took focus 4-9 s later in run 4 (docs/design.md
+  # "Keys into an app that takes key").
   #
   # The preview follows the hovered row, else the keyboard cursor. In the
   # guest a capsule-click pointer move has never reached sill's SwiftUI

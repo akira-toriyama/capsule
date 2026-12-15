@@ -708,6 +708,32 @@ section editors) measured two things the AX-only profiles never hit:
   `/System/` took key from an editor, so the opt-out cannot regress behind
   a lucky timing.
 
+facet-shell (facet t-yv9m, 2026-12-15, runs 2-4) added three:
+
+- **The app's own ScreenCaptureKit capture raises the same alert.** facet's
+  hover preview (and its background grid thumbnails, every 4 s by default)
+  call `SCScreenshotManager`; the alert then names the app ("Facet is
+  requesting to bypass the system private window picker…",
+  `AXSystemDialog` 260x332), and facet lost key 4-9 s after the click that
+  started the capture in all four run-4 runs, sooner than the 10-16 s
+  measured for `screencapture`. The
+  fixture turns the background capture off
+  (`[grid] thumbnail-refresh-seconds = 0`) and the preview is the driver's
+  last asserted step.
+- **A capsule-click pointer move does not reach SwiftUI `.onHover`.** No
+  run logged facet's `tree hover` line, with the panel passive or keyed, on
+  main or the branch, although the same helper's clicks and right-clicks
+  reach the same hosting view. Unproven whether a person's pointer behaves
+  differently. A driver reaches hover-dependent UI another way (facet-shell
+  previews through facet's keyboard cursor). facet-edit's step 3, a
+  right-click whose target is the row sill last saw hovered, is probably
+  the same cause (unverified).
+- **peekaboo's drag ends before the app has handled it.** facet logged the
+  release and its `rwdrag commit` seconds after the peekaboo process exited,
+  and the prediction veil was up for only 2-3 s, less than one host-side
+  ssh + AX-dump round. facet-shell samples the windows from a loop inside
+  the guest until facet logs the commit.
+
 ### Still unproven
 
 - ~~The recipe does not pin peekaboo~~ — closed 2026-08-04 (t-qahk):
