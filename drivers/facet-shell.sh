@@ -58,23 +58,6 @@ summon_tree() {
   return 1
 }
 
-# settle_lab — kill System Settings until it has stayed gone for 5 s (see
-# drivers/facet-edit.sh: it can come back after verify.sh's kill and take key).
-settle_lab() {
-  local quiet=0
-  for _ in $(seq 1 40); do
-    if vm pgrep -f "System Settings.app/Contents" >/dev/null 2>&1; then
-      vmsh 'pkill -f "System Settings.app/Contents" 2>/dev/null; true'
-      quiet=0
-    else
-      quiet=$((quiet + 1))
-      [ "$quiet" -ge 5 ] && return 0
-    fi
-    sleep 1
-  done
-  return 1
-}
-
 # take_key — re-send `--view tree` (idempotent; it re-keys the tree) until
 # the last `panelKey` line of the FACET_DEBUG log is `gained`.
 take_key() {
@@ -242,9 +225,7 @@ last_nav_line() { app_log | grep -E 'enterActive|exitActive|panelKey (gained|los
 tree_passive() { last_nav_line | grep -qE 'exitActive|panelKey lost'; }
 
 drive() {
-  launch_and_wait "/Contents/MacOS/facet" "facet server" || return 1
-  settle_lab || say "lab: System Settings kept coming back for 40 s — keys may miss facet"
-  sleep 3
+  launch_and_wait "/Contents/MacOS/facet" "facet server" "refresh fetched" || return 1
   if ax_dump facet launch; then inventory "$ART/launch.txt" launch; fi
 
   seed_windows
