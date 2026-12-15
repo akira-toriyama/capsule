@@ -19,6 +19,12 @@
 #     6. the field opens with the label selected; typing + Return renames the
 #        workspace in the tree                        — the same parts, second panel
 #
+# Every key goes through `pb type` (text, `--return`, `--escape`), never
+# `pb press`: in gate run 3 a `pb press return` never reached facet (no keyDown
+# in the FACET_DEBUG trace; facet's editor lost and regained key around it)
+# while every `pb type` key arrived, and run 2 lost a pressed Return the same
+# way. The header menu is driven by type-to-filter for the same reason.
+#
 # IME (Japanese conversion) is not driven here: the guest has no input
 # method to compose with. The kit's own tests pin that (sill#245).
 
@@ -135,7 +141,7 @@ drive() {
   sleep 1
   # The menu is facet's own PopupMenu (not in the AX tree): its first row is
   # Rename and keyboard selection starts there, so Return picks it.
-  pb press return >/dev/null 2>&1
+  pb type --return >/dev/null 2>&1
   # --- 4. Rename fills the field, all selected ------------------------------
   ax_wait facet tag-rename 5 'AXTextField.*value="build"' || {
     failed "Rename did not put \"build\" in the field — right-click or menu failed (see $ART/tag-rename.txt)"
@@ -150,7 +156,7 @@ drive() {
   say "4. typing replaced the selected name"
 
   # --- 5. Return commits, Esc closes -----------------------------------------
-  pb press return >/dev/null 2>&1
+  pb type --return >/dev/null 2>&1
   # Wait on the ROW: the field already holds "ci", so a bare '"ci"' would
   # match before Return did anything.
   ax_wait facet tag-renamed 5 'AXButton desc="ci"' || {
@@ -161,7 +167,7 @@ drive() {
     failed "the old name is still listed after the rename (see $ART/tag-renamed.txt)"
     return 1
   fi
-  pb press escape >/dev/null 2>&1
+  pb type --escape >/dev/null 2>&1
   ax_wait facet tag-closed 5 ! '"Tags"' || {
     failed "Esc did not close the tag editor (see $ART/tag-closed.txt)"
     return 1
@@ -179,17 +185,17 @@ drive() {
   read -r x y <<<"$xy"
   right_click_at "$x" "$y"
   sleep 1
-  # The header menu is SECTION ▸ Rename above LAYOUT ▸ modes, and keyboard
-  # selection starts on the checked mode: Up clamps at Rename.
-  pb press up --count 8 >/dev/null 2>&1
-  pb press return >/dev/null 2>&1
+  # The tree holds key, so the header menu is type-to-filter: "rename" leaves
+  # SECTION ▸ Rename as the only pickable row, highlighted, and Return picks it.
+  pb type "rename" >/dev/null 2>&1
+  pb type --return >/dev/null 2>&1
   ax_wait facet section-open 5 'AXTextField.*value="Alpha"' || {
     failed "Rename did not open the section editor with \"Alpha\" (see $ART/section-open.txt)"
     return 1
   }
   snap_bonus facet-edit-section
   pb type "Gamma" >/dev/null 2>&1
-  pb press return >/dev/null 2>&1
+  pb type --return >/dev/null 2>&1
   ax_wait facet section-renamed 5 -i 'AXHeading.*gamma' || {
     failed "the workspace was not renamed to Gamma (see $ART/section-renamed.txt, $ART/app.log)"
     return 1
