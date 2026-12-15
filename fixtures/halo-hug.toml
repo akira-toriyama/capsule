@@ -4,8 +4,8 @@
 # shake, no sound — the one moving part left is the hug itself, which
 # is the thing the driver measures. The driver later flips
 # [exclude].apps to ["com.apple.calculator"] IN THE GUEST to prove the
-# daemon live-reads this file (halo polls the mtime every 0.4 s), so
-# the `apps = []` line below is load-bearing: the sed that flips it
+# daemon live-reads this file (halo hot-reloads it on change), so the
+# `apps = []` line below is load-bearing: the sed that flips it
 # matches this exact text.
 #
 # shake = false also keeps halo off the AX APIs entirely — the hug

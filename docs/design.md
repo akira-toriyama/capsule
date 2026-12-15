@@ -620,7 +620,8 @@ Facts the batch measured, each a first data point:
   is verifiable without any new bake step.
 - **Config-proof by flipping the live file beats config-proof by
   reading it back.** Three variants, all text-only: halo re-reads on
-  a 0.4 s mtime poll (sed the exclude list → overlay drops); perch's
+  a 0.4 s mtime poll (sed the exclude list → overlay drops; since
+  halo#95 a FileWatch hot-reload, and the driver saves both ways); perch's
   `ax --dump` loads config per invocation (sed the roles → count
   drops to zero); chord's daemon answers counts over the socket while
   `config --show` names the bindings. A driver that only greps the
