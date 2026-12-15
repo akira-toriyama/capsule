@@ -1,0 +1,28 @@
+# capsule profile: facet-edit — the tag editor and the section rename
+# editor (facet t-2d89 moved both onto sill: a window shell, SwiftUI, the
+# IME field driven through its handle, the list's secondary click).
+# `make verify PROFILE=facet-edit`.
+#
+# Style: taplo's default (one space around `=`, comments on their own
+# line).
+
+name = "facet-edit"
+
+# Point `branch` at a feature branch only while verifying an unmerged
+# facet PR (see profiles/facet.toml).
+worktree = "/Volumes/workspace/github.com/akira-toriyama/facet"
+branch = "main"
+
+patched-deps = []
+
+build = "CODESIGN_ID=- ./package.sh"
+app = "Facet.app"
+
+fixture = "fixtures/facet-edit.toml"
+fixture-dest = ".config/facet/config.toml"
+
+launch-env = ["FACET_DEBUG=1"]
+
+verify-tier = "screenshot"
+
+driver = "drivers/facet-edit.sh"

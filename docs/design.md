@@ -666,6 +666,45 @@ clone against facet `main` 4880c12):
   (splash measured 22 KB); a future overlay darker than that would
   again cost only the bonus artifact, never a verdict.
 
+### Keys into an app that takes key (facet-edit, 2026-12-15)
+
+The first profile that types into a key-taking window (facet's tag and
+section editors) measured two things the AX-only profiles never hit:
+
+- **A capture raises a focus-taking alert 10-16 s later.** `snap` (peekaboo
+  `image`, i.e. `/usr/sbin/screencapture` with `sshd-keygen-wrapper` /
+  `sshd-session` responsible) makes replayd show "com.apple.sshd-session is
+  requesting to bypass the system private window picker and directly access
+  your screen and audio" (Allow / Open System Settings) through
+  UserNotificationCenter. The baked Screen Recording grant does not stop it.
+  The alert becomes the active app, so an app that hides its windows on
+  deactivate loses them, and a key sent then never reaches the app. Gate
+  runs 3, 4 and 5 lost a key or the editor 11, 12 and 16 s after the step-1
+  capture; run 5 traced it in the guest's unified log (tccd's
+  kTCCServiceScreenCapture request at the capture, replayd's `SCAlert` at
+  +14 s, the app inactive 2 s later). Rule: **a driver takes its captures
+  after its last asserted key** (facet-edit's `shoot_editors`). A driver that
+  only reads AX after a capture is unaffected, which is why the earlier
+  profiles passed.
+- **Delivery of a key is checkable from inside the app.** facet's
+  FACET_DEBUG trace logs every keyDown that reaches an open editor, its key
+  edges, and facet going inactive / active. A missing keyDown next to an
+  "inactive" line is the lab's loss, not the app's: in the kept run-4 VM,
+  minutes later and with facet active again, the same Return sent from a
+  shell arrived every time and the rename went through.
+- **macOS 26's one-time-code AutoFill takes key from any text field.** An
+  app that does not set `NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac`
+  in its Info.plist gets a SafariPlatformSupport window (`SPRoundedWindow`,
+  level 101, an empty `NSRemoteView`, 312x237 under the field) 3-7 s after
+  its field takes focus, in every facet-edit run before facet opted out
+  (runs 3-7). It holds key for a few seconds; a click that lands then is
+  lost (run 6: the right-click on a row never reached facet). Run 7 passed
+  only because the window gave key back before the click. This is the app's
+  bug, not the lab's — a user hits it too — so the fix is the plist key
+  (facet t-2d89), and facet-edit's step 7 fails when any window from
+  `/System/` took key from an editor, so the opt-out cannot regress behind
+  a lucky timing.
+
 ### Still unproven
 
 - ~~The recipe does not pin peekaboo~~ — closed 2026-08-04 (t-qahk):
