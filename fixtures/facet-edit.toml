@@ -1,0 +1,21 @@
+# capsule gate fixture — facet's two inline editors (tag editor + section
+# rename), driven by drivers/facet-edit.sh.
+#
+# The facet-tree fixture plus a starter tag vocabulary: the tag editor's
+# manage mode (`t`) lists only tags that exist, and the VM has no window
+# carrying one, so `[tags] defined` is what puts rows in the list. Two
+# names, so a typed filter has something to hide.
+#
+# [config] auto-persistence is deliberately absent (off): the run renames a
+# tag and a workspace, and nothing may write those back over the fixture.
+
+[[desktop.1.section]]
+label = "Alpha"
+layout = "bsp"
+
+[[desktop.1.section]]
+label = "Beta"
+layout = "stack"
+
+[tags]
+defined = ["build", "docs"]

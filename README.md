@@ -78,6 +78,7 @@ windows, nothing typed by hand.
 | `facet-rail` | AX labels: the rail strip lists the fixture workspaces as `index (label)` cells |
 | `facet-isolate` | log + AX: `--view grid` / `--view rail` are refused on an isolate desktop, the tree still renders |
 | `facet-degrade` | AX geometry: by-workspace degrade tree, header-drag probe |
+| `facet-edit` | AX + keys: the tag editor (`t`) filters, a row right-click ▸ Rename replaces the selected name, Esc closes; a tree header ▸ Rename renames the workspace |
 | `sill-prism` | AX labels: the gallery shows the fixture theme + WidgetPage chrome |
 | `halo` | AX geometry: the ring hugs Calculator at +48/+48, hot-reload drops it |
 | `perch` | the app's own AX reader, plus a DNC round trip in the log |
