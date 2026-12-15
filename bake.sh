@@ -12,7 +12,9 @@
 #   2. packer build — ships binaries + pubkey into a fresh VM (headless)
 #   3. provision/30-consent-core.sh — bakes the ssh-context TCC grants
 #      (Accessibility + Screen Recording for sshd-keygen-wrapper) over
-#      VNC, then shuts the VM down -> reusable consented base.
+#      VNC, then shuts the VM down -> consented base.
+#   4. provision/40-tidy.sh — one more login, so that the login of every
+#      clone reopens nothing but Finder -> reusable consented base.
 # No step grants an app on its own: an app started as a child of the
 # SSH session is covered by these grants (docs/design.md §An app the loop
 # launches needs no signing identity).
@@ -92,5 +94,9 @@ packer build -force \
 # --- 3. TCC consent (scripted, human-zero) --------------------------
 
 ./provision/30-consent-core.sh "$OUT" "$KEY"
+
+# --- 4. tidy the login ------------------------------------------------
+
+./provision/40-tidy.sh "$OUT" "$KEY"
 
 echo "bake: DONE — $OUT is baked and consented. Daily loop: make verify"

@@ -19,19 +19,14 @@ TOME_X=512
 TOME_Y=384
 
 drive() {
-  launch_and_wait "/Contents/MacOS/wand" "wand" || return 1
-
   # The tap verdict, asserted rather than assumed. wand logs one line per
   # tap, the tome tap last. On 2026-12-13 a single read 3 s after the
   # process appeared found the log empty while the guest's log later
   # held both tap lines, so a check for "tapCreate failed" alone passed
-  # on an empty log. Poll until the tome tap reports, then require that
-  # it installed.
-  for _ in $(seq 1 15); do
-    app_log >"$ART/app.log"
-    grep -q -e "tapCreate failed" -e "tome-tap: installed" "$ART/app.log" && break
-    sleep 1
-  done
+  # on an empty log. Wait until a tap reports, then require that the
+  # tome tap installed.
+  launch_and_wait "/Contents/MacOS/wand" "wand" "tome-tap: installed|tapCreate failed" || return 1
+  app_log >"$ART/app.log"
   if grep -q "tapCreate failed" "$ART/app.log"; then
     fail "event tap refused — the ssh-context AX grant did not reach wand (see $ART/app.log)"
     return 1

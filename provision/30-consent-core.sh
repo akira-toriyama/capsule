@@ -236,23 +236,16 @@ fi
 echo "consent: Screen Recording granted (ssh context)"
 
 # --- D. verify, tidy, snapshot -------------------------------------
-# Leave the lab in a KNOWN state: every clone of this image must boot to
-# a bare desktop. Two separate mechanisms put System Settings back on
-# screen otherwise (both observed 2026-08-03):
-#   - `osascript -e 'quit app …'` from an SSH session needs its own
-#     Automation grant, so the quit silently no-opped;
-#   - even once killed, macOS resumes its windows from Saved Application
-#     State at the next login.
-# Match the whole bundle, not the app process: `pkill -x "System
-# Settings"` leaves `systemsettingsagent` alive, which relaunches the
-# app within seconds — so it was still running at shutdown and launchd
-# reopened it in every clone (diagnosed 2026-08-03: ppid 1, and it stays
-# dead once the agent goes too).
+# Quit the consent UI. `osascript -e 'quit app …'` from an SSH session
+# needs its own Automation grant, so the quit silently no-opped
+# (2026-08-03); match the whole bundle, not the app process: `pkill -x
+# "System Settings"` leaves `systemsettingsagent` alive, which relaunches
+# the app within seconds. Killing it here does NOT keep it out of the
+# clones: loginwindow's persistent-apps list still names it at this
+# shutdown, and provision/40-tidy.sh (the bake's next stage) is what
+# takes it out (t-sqky).
 sshvm 'pkill -f "System Settings.app/Contents" 2>/dev/null || true'
 sleep 3
-# The whole directory, not a glob: the guest shell is zsh, which aborts
-# the command on an unmatched glob instead of expanding to nothing.
-sshvm 'rm -rf ~/Library/"Saved Application State" 2>/dev/null || true'
 sshvm "$pb image --mode screen --path /tmp/consent-proof.png >/dev/null 2>&1" \
   || { echo "consent: post-grant screenshot failed" >&2; exit 1; }
 sshvm 'rm -f /tmp/consent-proof.png; sudo shutdown -h now' 2>/dev/null || true

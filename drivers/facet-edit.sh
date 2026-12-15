@@ -47,26 +47,6 @@ summon_tree() {
   return 1
 }
 
-# settle_lab — verify.sh kills System Settings at run start, but in a fresh
-# clone it can come back after that (t-2d89 gate run 1: a System Settings
-# window appeared ~15 s after facet launched, took key from the tree, and the
-# `t` typed next went nowhere). Every key this driver types needs facet to
-# hold key, so kill it until it has stayed gone for 5 s in a row.
-settle_lab() {
-  local quiet=0
-  for _ in $(seq 1 40); do
-    if vm pgrep -f "System Settings.app/Contents" >/dev/null 2>&1; then
-      vmsh 'pkill -f "System Settings.app/Contents" 2>/dev/null; true'
-      quiet=0
-    else
-      quiet=$((quiet + 1))
-      [ "$quiet" -ge 5 ] && return 0
-    fi
-    sleep 1
-  done
-  return 1
-}
-
 # take_key — re-send `--view tree` (idempotent; it re-keys the tree) and
 # confirm from the FACET_DEBUG log that the tree holds key: its last
 # `panelKey` line is `gained`. A typed key then reaches facet, and a step
@@ -165,8 +145,7 @@ shoot_editors() {
 }
 
 drive() {
-  launch_and_wait "/Contents/MacOS/facet" "facet server" || return 1
-  settle_lab || say "lab: System Settings kept coming back for 40 s — keys may miss facet"
+  launch_and_wait "/Contents/MacOS/facet" "facet server" "refresh fetched" || return 1
   summon_tree || {
     failed "tree never showed the fixture workspaces (see $ART/tree-ax.txt, $ART/app.log)"
     return 1

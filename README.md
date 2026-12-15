@@ -95,17 +95,17 @@ is signed ad-hoc, so there is no per-app TCC bake and no signing
 identity. The condition is the launch: the bundle starts as a child of
 the SSH session, never via `open`. Both facts and every other measured
 one (AX answers ~25 s before the screen composites; the consent alert
-covers the row it is trying to toggle; System Settings relaunches in
-every clone) are recorded in
+covers the row it is trying to toggle) are recorded in
 [docs/design.md](docs/design.md) §Verify loop; the gate classes are
-measured in §The gate taxonomy.
+measured in §The gate taxonomy, and a fresh clone's login (what it
+reopens) and an app's slow first exec in §A fresh clone's login.
 
 ## Layout
 
 | path | what |
 |---|---|
 | `packer/base.pkr.hcl` | recipe that bakes the shared core into an image |
-| `provision/` | provision steps (1024×768 display, TCC bake-by-consent, optional CLT) |
+| `provision/` | provision steps (1024×768 display, TCC bake-by-consent, a last login that leaves only Finder to reopen, optional CLT) |
 | `helpers/click.swift` | middle- / right-click via CGEvent, waiting until the window server takes each event — peekaboo has no middle button; `verify.sh` compiles it each run and ships it over the share |
 | `helpers/ax-dump.swift` | raw AX-tree walker — peekaboo's inspect-ui is blind to SwiftUI subtrees |
 | `profiles/` | per-app manifests: what to build, what the guest needs, which driver |
