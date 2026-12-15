@@ -16,10 +16,10 @@
 # shared binary.
 
 drive() {
-  launch_and_wait "/Contents/MacOS/facet" "facet server" || return 1
-  # Let the server finish its first catalog build (config parse, AX
-  # window adoption) before summoning a view.
-  sleep 3
+  # Ready = the server's first catalog refresh: Controller.start installs
+  # the DNC observer before it, and a view summoned after it has the
+  # fixture's workspaces to show.
+  launch_and_wait "/Contents/MacOS/facet" "facet server" "refresh fetched" || return 1
   app_log >"$ART/app.log"
 
   # Client mode posts over the DNC and exits 0 even with no listener, so

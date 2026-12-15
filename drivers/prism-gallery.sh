@@ -20,9 +20,10 @@ drive() {
   launch_and_wait "/Contents/MacOS/prism" "prism" || return 1
   app_log >"$ART/app.log"
 
-  # First AX answer after launch can lag while the gallery builds its
-  # cards, so poll for the config-proof label instead of one sleep.
-  ax_wait prism gallery-ax 10 '"synthwave"' || {
+  # prism logs no ready line, so the gallery itself is the signal: poll
+  # for the config-proof label for as long as launch_and_wait gives an
+  # app that does log one (each try sleeps 2 s before its dump).
+  ax_wait prism gallery-ax $((READY_SECS / 2)) '"synthwave"' || {
     app_log >"$ART/app.log"
     fail "gallery never showed the fixture theme (see $ART/gallery-ax.txt, $ART/app.log)"
     return 1

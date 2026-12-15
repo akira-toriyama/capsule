@@ -265,7 +265,10 @@ this section. The hand-made gate base was superseded by `make bake`
 The gate's manual steps are now the recipe, and one command produces a
 consented base: **`make bake`** = packer build (~40 s) →
 `provision/30-consent-core.sh` (scripted TCC consent over VNC) →
-stopped, reusable `capsule-base`. Verified by cloning the baked image
+stopped, reusable `capsule-base`. Since 2026-12-15 a fourth stage,
+`provision/40-tidy.sh`, logs in once more so that a clone's login
+reopens nothing but Finder (§A fresh clone's login, and an app's first
+exec). Verified by cloning the baked image
 and observing, in the fresh clone: AX + Screen Recording + Event
 Synthesizing all **Granted**, peekaboo 3.9.4 and `capsule-click`
 present, and `image --mode screen` capturing successfully — with zero
@@ -327,7 +330,7 @@ base baked the same day by `make bake`.
 | build | host | detached git worktree → ad-hoc-signed `.app` |
 | stage | host | `~/.tart/capsule-stage/<x>/` — the only thing the guest sees |
 | clone | host | `tart clone` + `--display 1024x768 --no-display-refit` |
-| reset | guest | assert user activity, quit the leftover consent UI |
+| lab | guest | assert user activity, wait for the login's reopen pass, refuse a clone that reopened any app but Finder |
 | drive | host | `drivers/<x>.sh` defines `drive()`, uses the loop's helpers |
 | assert | host | AX tier gates; pixels are a bonus artifact |
 
@@ -382,16 +385,14 @@ The cost is that **uncommitted work is not verified** — commit first.
   System Settings" button dismisses it *and* re-fronts the pane; the
   same point is empty pane when no alert is up, so clicking it
   unconditionally (once the pane is frontmost) is safe.
-- **System Settings comes back in every clone, and the bake cannot stop
-  it.** `pkill -x "System Settings"` leaves `systemsettingsagent`, which
-  relaunches the app within seconds — so it was running at shutdown.
-  Killing the whole bundle (`pkill -f "System Settings.app/Contents"`)
-  makes it stay dead *within a boot*, but a fresh clone still logs in
-  with it running under ppid 1, with no `TALAppsToRelaunchAtLogin` and
-  no Saved Application State to clear. Mechanism unidentified; the loop
-  therefore **resets the lab at run start** instead of trusting the
-  image. Without it the frontmost app is a variable no profile declared
-  (wand's tome header renders it).
+- **System Settings came back in every clone.** `pkill -x "System
+  Settings"` leaves `systemsettingsagent`, which relaunches the app
+  within seconds; killing the whole bundle (`pkill -f "System
+  Settings.app/Contents"`) keeps it dead within a boot. The loop reset
+  the lab at run start with that pkill. *Corrected 2026-12-15 (t-sqky):*
+  the relaunch is loginwindow's persistent-apps pass, the pkill ran
+  before it and killed nothing, and the image is now tidied instead —
+  §A fresh clone's login, and an app's first exec.
 - **`peekaboo inspect-ui --json` escapes the element listing.** The
   human-readable dump lives in `.data.text` as an escaped string, so
   grepping the JSON for a label silently never matches. `ax_dump`
@@ -552,7 +553,7 @@ app" claim from design into measurement.
 | file | role | copy from wand, then change |
 |---|---|---|
 | `profiles/<app>.toml` | the per-app variable surface | `worktree`/`branch` → the app repo + ref; `app` → its bundle name; `build` → its package script, forced to sign ad-hoc (§An app the loop launches needs no signing identity); `fixture-dest` → the config path the app reads; `launch-env` → its debug env var |
-| `drivers/<app>-<x>.sh` | `drive()` = `launch_and_wait`, poke, `ax_wait` + `assert_labels`, `snap_bonus` | the poke (wand: middle-click; facet: a client-mode `--view tree` invocation of the same binary) and the AX assert (the fixture's labels); everything else is the shared helpers, never a per-driver copy |
+| `drivers/<app>-<x>.sh` | `drive()` = `launch_and_wait` (with the app's ready log line), poke, `ax_wait` + `assert_labels`, `snap_bonus` | the poke (wand: middle-click; facet: a client-mode `--view tree` invocation of the same binary) and the AX assert (the fixture's labels); everything else is the shared helpers, never a per-driver copy |
 | `fixtures/<app>-<x>.toml` | a COMPLETE app config making the GUI deterministic | declare named, unmistakable content (facet: two labeled workspaces) so the assert proves *this* config rendered, not any default |
 
 What generalized without change: the detached-worktree host build, the
@@ -757,6 +758,80 @@ average 30-108 on 12 cores, two VMs up):
 - Unverified: peekaboo `type` (the drivers' `keys`) posts key events and
   exits the same way. No lost key has been traced to it, but under the
   same load it could lose one.
+
+### A fresh clone's login, and an app's first exec (t-sqky, 2026-12-15)
+
+Measured by a probe on the host Mac: two clones of capsule-base, one
+killing System Settings at first sight, one watching it for 150 s first
+(host load average 20-36, guest macOS 26.5). The guest's unified log
+named the launcher.
+
+- **loginwindow's persistent-apps (TAL) pass reopened System Settings.**
+  At login loginwindow reads
+  `~/Library/Group Containers/group.com.apple.loginwindow.persistent-apps/persistantApps`
+  (`previouslyRunningApps count:2`), launches each app stopped and then
+  unstops it: `persistentAppPreLaunch | --- Index:0,
+  bundleID:com.apple.systempreferences` → `Launching:/System/Applications/System
+  Settings.app, hiddenFlag:0, stoppedFlag:1` → RunningBoard
+  `LaunchRoleLaunchTAL` → launchd `Successfully spawned System
+  Settings[414]` → `unstopApps:`. `TALLogoutSavesState = 0`,
+  `NSQuitAlwaysKeepsWindows = 0` and the absence of Saved Application
+  State do not stop it (`checkTALLoginOptions` logged
+  `_persistentAppsEnabled: 1`).
+- **The image kept System Settings in that list.** loginwindow rewrites
+  the list only in a snapshot (`writeCurrentPersistenceState: | Timer
+  fired`), taken 5.6 and 6.8 s after the probe's kills, each holding
+  Finder alone. The consent script killed System Settings 3 s before
+  `shutdown -h now`, so every clone of the image logged in with the list
+  [System Settings, Finder]. (That the shutdown writes no snapshot of its
+  own is read from this result, not observed.)
+- **The run-start pkill ran before the pass.** The pass is timed by the
+  guest's login, not by the first ssh: 1.5 s after it in one clone
+  (guest boot +20 s), 10-24 s after it in the other (ssh at guest boot
+  +68 s, host load 29). verify.sh killed ~2 s after the first ssh. In
+  the second clone System Settings took the front 35 s after ssh, after
+  a driver would have opened its app: the halo ring moved onto it
+  (capsule#30) and facet-edit's tree lost key to it (t-2d89).
+- **A kill holds for the boot.** Once the bundle was killed (agent
+  included), nothing of System Settings came back in the next 120 s, in
+  either clone. `systemsettingsagent` outlived one SIGTERM by 8 s.
+- **Rule: tidy the image, assert at run time.** `provision/40-tidy.sh`
+  (`make bake`'s stage 4) logs in once more, kills every app the login
+  reopened besides Finder, waits for the snapshot that no longer names
+  it, and shuts down. `verify.sh` kills nothing: it waits for the
+  login's pass (its `previouslyRunningApps count:` line), fails a clone
+  whose login reopened any app but Finder (naming 40-tidy.sh), and fails
+  when anything of System Settings runs before or after the drive. Its
+  `lab bare` line names the frontmost app the drive starts on.
+- Unexplained: in the first probe clone the frontmost app was
+  `com.apple.AccessibilityUIServer` from 18 s after ssh to the end, the
+  kill included; in the second it was none, then System Settings, then
+  Finder.
+
+The same fresh clones start an app slowly, and the drivers used to wait
+for it with a count of retries:
+
+- **An app's first exec takes seconds to tens of seconds.** perch took
+  6, 20 and ~49 s from launch to `controller: started`, ~43 s of it
+  before its first log line, and facet 26-39 s to its first refresh; a
+  10-try summon loop missed facet's rail (t-67hz, t-hx78). Why the exec
+  is slow is not measured. `launch_and_wait <pgrep-pattern> <label>
+  <ready-ERE>` now waits up to `READY_SECS` (150 s) for the app-log line
+  that says the app can be driven, and says how long it took:
+
+  | profile | ready line |
+  |---|---|
+  | `facet`, `facet-*` | `refresh fetched` (FACET_DEBUG; `Controller.start` installs the DNC observer before the first refresh) |
+  | `perch` | `controller: started` |
+  | `wand` | `tome-tap: installed` or `tapCreate failed` (the driver then asserts which) |
+  | `chord` | ` ready$` |
+  | `halo` | `halo up` |
+  | `sill-prism` | none: prism logs nothing, so the driver polls its gallery's AX for as long |
+
+- **A copy that scp itself failed is retried.** Two of four perch runs
+  died on the fixture copy with `scp: Connection closed` (exit 255) while
+  another session's VM ran (t-hx78; cause not measured). `vmput` and
+  `vmget` retry an exit 255 up to three times and say each retry.
 
 ### Still unproven
 

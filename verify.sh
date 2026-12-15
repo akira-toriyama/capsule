@@ -260,8 +260,24 @@ q() { local a out=""; for a in "$@"; do out+="$(printf '%q' "$a") "; done; print
 # vmsh — run a raw shell snippet in the guest (pipelines, redirection).
 vm()   { ssh "${SSH_OPTS[@]}" "admin@$IP" "$(q "$@")"; }
 vmsh() { ssh "${SSH_OPTS[@]}" "admin@$IP" "$1"; }
-vmput() { scp -q "${SSH_OPTS[@]}" "$1" "admin@$IP:$2"; }
-vmget() { scp -q "${SSH_OPTS[@]}" "admin@$IP:$1" "$2"; }
+# A copy is retried when scp itself failed (exit 255): two of four perch
+# runs died on the fixture copy with "scp: Connection closed" while
+# another session's VM was up (t-hx78; cause unmeasured). Copying the
+# same file again cannot change what the run verifies, so it is retried
+# and said; any other exit status is the copy's answer.
+scp_retry() {
+  local i rc=0
+  for i in 1 2 3; do
+    scp -q "${SSH_OPTS[@]}" "$@" && return 0
+    rc=$?
+    [ "$rc" = 255 ] || return "$rc"
+    say "lab: scp exit 255 on attempt $i/3 ($*)"
+    sleep 2
+  done
+  return "$rc"
+}
+vmput() { scp_retry "$1" "admin@$IP:$2"; }
+vmget() { scp_retry "admin@$IP:$1" "$2"; }
 
 pb()    { vm "$PB" "$@"; }
 click() { vm "$CLICK" "$1" "$2" "${3:-middle}"; }
@@ -335,16 +351,37 @@ snap() { # snap <artifact-name>
 }
 
 # --- composed helpers (the steps every driver shares) ----------------
-# launch_and_wait <pgrep-pattern> <label> — launch the profile's bundle
-# and wait for its process; on a miss the app log is kept and the run
-# fails as "<label> did not start".
+# launch_and_wait <pgrep-pattern> <label> [<ready-ERE>] — launch the
+# profile's bundle and wait for its process; with <ready-ERE>, also wait
+# up to READY_SECS for the app-log line that says the app can be driven,
+# and say how long it took. On a miss the app log is kept and the run
+# fails as "<label> did not start" / "… never logged …".
+#
+# Wait on the app's own line, never on a count of retries: in fresh
+# clones the first exec of the same ad-hoc bundle took 6, 20 and ~49 s
+# to perch's "controller: started" (most of it before perch's first log
+# line), and 26-39 s to facet's first refresh; a 10-try summon loop sized
+# for the fast case missed facet's rail (t-67hz, t-hx78).
+READY_SECS=150
 launch_and_wait() {
+  local t0=$SECONDS
   launch_app >/dev/null
   wait_proc "$1" || {
     app_log >"$ART/app.log"
     fail "$2 did not start (see $ART/app.log)"
     return 1
   }
+  [ -n "${3:-}" ] || return 0
+  while [ $((SECONDS - t0)) -lt "$READY_SECS" ]; do
+    vm grep -q -E -- "$3" /tmp/capsule-app.log 2>/dev/null && {
+      say "$2 ready $((SECONDS - t0)) s after launch ('$3')"
+      return 0
+    }
+    sleep 1
+  done
+  app_log >"$ART/app.log"
+  fail "$2 never logged '$3' within $READY_SECS s of its launch (see $ART/app.log)"
+  return 1
 }
 
 # ax_wait <app> <artifact-name> <tries> [!] <grep-arg…> — poll ax_dump
@@ -386,23 +423,55 @@ snap_bonus() {
             || say "screenshot unavailable (bonus tier — not a failure)"
 }
 
-# --- 5. reset the lab, then assert the clone is human-zero -----------
+# --- 5. the lab is bare, and the clone is human-zero ------------------
 # Assert user activity for the whole run: a just-booted guest keeps the
 # BOOT SPLASH on its framebuffer until something wakes the display, even
 # though the session behind it already answers AX. `caffeinate -u` is
 # what moved it (measured 2026-08-03); the recipe's pmset keeps it there.
 vmsh 'nohup caffeinate -u -t 1800 >/dev/null 2>&1 </dev/null & echo awake' >/dev/null
 
-# Every clone logs in with System Settings reopened by launchd — the
-# bake had to open it to grant TCC, and killing it before shutdown does
-# NOT stop the relaunch (measured: ppid 1 in a fresh clone, with no
-# TALAppsToRelaunchAtLogin and no Saved Application State to clear). It
-# stays dead once killed WITH its agent, so the loop resets the lab
-# rather than trusting the image: a verify run must start against a bare
-# desktop, or the frontmost app is a variable no profile declared.
-vmsh 'pkill -f "System Settings.app/Contents" 2>/dev/null; true'
-sleep 2
-
+# A bare desktop: the login reopened nothing but Finder, and nothing of
+# System Settings runs (its windows go with its processes). loginwindow
+# reopens every app of its persistent-apps (TAL) list once per login,
+# 1-25 s after the clone's first ssh answered (later on a loaded host).
+# An image baked before provision/40-tidy.sh listed System Settings, so
+# every clone reopened it and it took the front from whatever the driver
+# had opened; the pkill that stood here ran before that pass and killed
+# nothing (t-sqky, docs/design.md "A fresh clone's login"). So the loop
+# waits for the pass, refuses an image whose login reopens any other app,
+# and checks System Settings again after the drive.
+tal_log() {
+  vmsh "sudo -n /usr/bin/log show --last 10m --style compact --predicate 'subsystem == \"com.apple.loginwindow.logging\" AND category == \"TAL\"'" 2>/dev/null
+}
+# settings_procs <when> — fail, keeping the process list, if anything of
+# System Settings runs.
+settings_procs() {
+  local ps
+  ps="$(vmsh 'ps -axo pid=,lstart=,command= | grep "System Settings.app/Contents" | grep -v grep' 2>/dev/null || true)"
+  [ -z "$ps" ] && return 0
+  printf '%s\n' "$ps" >"$ART/settings-$1.txt"
+  fail "lab: System Settings runs $1 the drive (see $ART/settings-$1.txt)"
+}
+LAB_T0=$SECONDS
+TAL=""
+for _ in $(seq 1 60); do
+  TAL="$(tal_log || true)"
+  grep -q 'previouslyRunningApps count:' <<<"$TAL" && break
+  sleep 2
+done
+grep -q 'previouslyRunningApps count:' <<<"$TAL" || {
+  echo "verify: the clone's login logged no persistent-apps pass within 120 s —" >&2
+  echo "        loginwindow's TAL log lines changed, or the login never finished" >&2
+  exit 1; }
+sleep 5   # the pass logs its "Launching:" lines 50 ms after its first line
+TAL="$(tal_log || true)"
+printf '%s\n' "$TAL" >"$ART/login-reopen.log"
+REOPENED="$(sed -n 's/.*persistentAppPreLaunch\] | *Launching:\(.*\.app\), hiddenFlag:.*/\1/p' <<<"$TAL" \
+              | grep -v '/Finder\.app$' | tr '\n' ' ' || true)"
+[ -z "$REOPENED" ] || fail "lab: the clone's login reopened $REOPENED— $BASE was not tidied; run provision/40-tidy.sh on it (see $ART/login-reopen.log)"
+settings_procs before
+FRONT="$(vmsh 'lsappinfo info -only bundleid "$(lsappinfo front)"' 2>/dev/null | sed -n 's/.*="\(.*\)"/\1/p' || true)"
+say "lab bare $((SECONDS - LAB_T0)) s after ssh — login reopened nothing but Finder; frontmost: ${FRONT:-none}"
 
 perms="$(pb permissions status --all-sources 2>&1 | awk '/local runtime/{f=1} f' || true)"
 printf '%s\n' "$perms" >"$ART/permissions.txt"
@@ -428,6 +497,7 @@ source "$DRIVER"
 command -v drive >/dev/null || { echo "verify: $DRIVER defines no drive()" >&2; exit 2; }
 
 drive || VERDICT=1
+settings_procs after || true
 
 if [ "$VERDICT" = "0" ]; then
   say "PASS — $NAME verified in a fresh clone (artifacts: $ART/)"

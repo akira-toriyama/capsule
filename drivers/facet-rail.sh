@@ -19,8 +19,7 @@
 # so this two-workspace fixture lists "2 (Beta)" twice by design.
 
 drive() {
-  launch_and_wait "/Contents/MacOS/facet" "facet server" || return 1
-  sleep 3
+  launch_and_wait "/Contents/MacOS/facet" "facet server" "refresh fetched" || return 1
   app_log >"$ART/app.log"
 
   local ok=""

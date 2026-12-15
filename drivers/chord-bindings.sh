@@ -21,7 +21,7 @@
 #      fixture, not some other two-binding config.
 
 drive() {
-  launch_and_wait "/Contents/MacOS/chord" "chord daemon" || return 1
+  launch_and_wait "/Contents/MacOS/chord" "chord daemon" " ready$" || return 1
 
   # The daemon exit(1)s without the AX grant, so surviving startup
   # already hints the grant applied — but poll the socket and let the

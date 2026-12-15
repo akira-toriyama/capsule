@@ -25,9 +25,8 @@
 #           must hug Calculator again.
 #      "Leave it" means no overlay, OR an overlay that no longer
 #      measures Calculator +48/+48: excluding the frontmost window moves
-#      the ring to the next non-excluded one (FocusResolver.focused), and
-#      a clone can still hold one — System Settings survived the lab
-#      reset in a 2026-12-15 run, and the ring moved onto it (771x673).
+#      the ring to the next non-excluded one (FocusResolver.focused), so
+#      the gate is that the ring left Calculator, not where it went.
 #      Each save must reload exactly once: halo logs one
 #      "config changed → hot-reload" line per reload, and the driver
 #      counts two. Only a daemon reading OUR file at OUR path reacts
@@ -69,7 +68,7 @@ drive() {
   wait_proc "Calculator" || { fail "Calculator never started"; return 1; }
   sleep 2
 
-  launch_and_wait "/Contents/MacOS/halo" "halo" || return 1
+  launch_and_wait "/Contents/MacOS/halo" "halo" "halo up" || return 1
 
   # SkyLight subscription + first update tick; poll for the overlay
   # window rather than trusting one fixed sleep.
