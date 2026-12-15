@@ -751,6 +751,9 @@ average 30-108 on 12 cores, two VMs up):
   the host (cached by source hash under `~/.tart/capsule-helpers/`) and
   copies it into the stage. The ssh-context grant covers a binary
   started over SSH wherever it lives: the probe ran from `/tmp`.
+- Gate after the fix (facet main 42d276a): facet-edit passed 3 runs in a
+  row, at host load 23-29, with another thread's VM up during the first
+  two. Nothing in any run's log came from capsule-click.
 - Unverified: peekaboo `type` (the drivers' `keys`) posts key events and
   exits the same way. No lost key has been traced to it, but under the
   same load it could lose one.
