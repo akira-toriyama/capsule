@@ -5,9 +5,9 @@
 # screenshot-only... for CONTENT). What IS machine-readable is the
 # overlay window's GEOMETRY: halo hugs the frontmost window at exactly
 # +24 pt per side (`RingGeometry.glowPad`, a compile-time constant in
-# HaloCore/RingGeometry.swift), and it live-polls its config every
-# 0.4 s. The driver gates on both: frame math proves the hug, a
-# hot-reload exclude proves the daemon is reading OUR config file.
+# HaloCore/RingGeometry.swift), and it hot-reloads its config when the
+# file changes. The driver gates on both: frame math proves the hug,
+# hot-reload edits prove the daemon is reading OUR config file.
 # Pixels stay the bonus tier.
 #
 # Style: taplo's default (one space around `=`, comments on their own
@@ -32,7 +32,8 @@ app = "Halo.app"
 
 # The fixture is config, not product: halo reads exactly
 # ~/.config/halo/config.toml (no env-var override exists) and
-# re-reads it on a 0.4 s mtime poll — the driver exploits the re-read.
+# re-reads it whenever the file changes — the driver exploits the
+# re-read.
 fixture = "fixtures/halo-hug.toml"
 fixture-dest = ".config/halo/config.toml"
 
