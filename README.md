@@ -106,7 +106,7 @@ measured in §The gate taxonomy.
 |---|---|
 | `packer/base.pkr.hcl` | recipe that bakes the shared core into an image |
 | `provision/` | provision steps (1024×768 display, TCC bake-by-consent, optional CLT) |
-| `helpers/click.swift` | middle-click via CGEvent — peekaboo has no middle button |
+| `helpers/click.swift` | middle- / right-click via CGEvent, waiting until the window server takes each event — peekaboo has no middle button; `verify.sh` compiles it each run and ships it over the share |
 | `helpers/ax-dump.swift` | raw AX-tree walker — peekaboo's inspect-ui is blind to SwiftUI subtrees |
 | `profiles/` | per-app manifests: what to build, what the guest needs, which driver |
 | `drivers/` | per-app drive+assert scripts; each defines `drive()` |
@@ -117,6 +117,7 @@ measured in §The gate taxonomy.
 
 Host: `tart` 2.30+ on an Apple-silicon Mac (macOS 15+), `peekaboo`
 (screenshots + permission checks), `yq` + `jq` (profiles and JSON are
-parsed host-side so the guest stays toolchain-free). Baking additionally needs
+parsed host-side so the guest stays toolchain-free), `swiftc` (Xcode or the
+Command Line Tools; `verify.sh` compiles `capsule-click` each run). Baking additionally needs
 `packer` and `vncdotool` + `pillow` in a venv at `~/.tart/capsule-venv`
 (override with `CAPSULE_VNCDO`).

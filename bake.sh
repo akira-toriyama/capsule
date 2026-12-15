@@ -8,7 +8,7 @@
 #   usage: ./bake.sh <vanilla-base> <output-image-name>
 #
 # Stages:
-#   1. host prep — capsule SSH key, peekaboo location, compile click
+#   1. host prep — capsule SSH key, peekaboo location, compile ax-dump
 #   2. packer build — ships binaries + pubkey into a fresh VM (headless)
 #   3. provision/30-consent-core.sh — bakes the ssh-context TCC grants
 #      (Accessibility + Screen Recording for sshd-keygen-wrapper) over
@@ -66,11 +66,12 @@ PEEKABOO_VER="$("$PEEKABOO_BIN" --version 2>/dev/null | awk '{print $2; exit}')"
   exit 3
 }
 
-# Compile the guest helpers on the HOST (guest has no toolchain).
+# Compile the guest helper on the HOST (guest has no toolchain).
+# capsule-click is not baked: verify.sh compiles it each run and ships it
+# over the share (docs/design.md, "A synthetic event needs its sender alive").
 mkdir -p .build
-swiftc -O -o .build/capsule-click helpers/click.swift
 swiftc -O -o .build/capsule-ax-dump helpers/ax-dump.swift
-echo "bake: compiled helpers/{click,ax-dump}.swift -> .build/"
+echo "bake: compiled helpers/ax-dump.swift -> .build/"
 
 # --- 2. packer build ------------------------------------------------
 
@@ -85,7 +86,6 @@ packer build -force \
   -var "vm_name=${OUT}" \
   -var "ssh_pubkey=${PUBKEY}" \
   -var "peekaboo_dir=${PEEKABOO_DIR}" \
-  -var "click_bin=.build/capsule-click" \
   -var "axdump_bin=.build/capsule-ax-dump" \
   packer/base.pkr.hcl
 
