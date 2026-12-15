@@ -779,12 +779,16 @@ named the launcher.
   State do not stop it (`checkTALLoginOptions` logged
   `_persistentAppsEnabled: 1`).
 - **The image kept System Settings in that list.** loginwindow rewrites
-  the list only in a snapshot (`writeCurrentPersistenceState: | Timer
-  fired`), taken 5.6 and 6.8 s after the probe's kills, each holding
-  Finder alone. The consent script killed System Settings 3 s before
-  `shutdown -h now`, so every clone of the image logged in with the list
-  [System Settings, Finder]. (That the shutdown writes no snapshot of its
-  own is read from this result, not observed.)
+  the file only in a snapshot, 5 s after an app quits
+  (`applicationQuit: | App: System Settings, quit, updating active
+  tracking timer` → `writeCurrentPersistenceState: | Timer fired` →
+  `Persistant app list saved`; 5.6 and 6.8 s after the first probe's
+  kills). The shutdown path writes none: a second probe saw no save line
+  between the snapshot and the next boot, and the file kept the
+  snapshot's mtime and content. The consent script killed System
+  Settings 3 s before `shutdown -h now`, before the timer fired, so the
+  file kept its August 4 content [System Settings, Finder] and every
+  clone logged in with it.
 - **The run-start pkill ran before the pass.** The pass is timed by the
   guest's login, not by the first ssh: 1.5 s after it in one clone
   (guest boot +20 s), 10-24 s after it in the other (ssh at guest boot
@@ -795,6 +799,16 @@ named the launcher.
 - **A kill holds for the boot.** Once the bundle was killed (agent
   included), nothing of System Settings came back in the next 120 s, in
   either clone. `systemsettingsagent` outlived one SIGTERM by 8 s.
+- **Read this boot's pass only.** A clone carries its base's unified
+  log. `log show --last 10m` within 10 min of an earlier boot returned
+  that boot's pass, `Launching:` line included, as if it were this
+  login's: 40-tidy.sh's second run read its first run's pass and failed
+  an image that was already tidy, and the first sweep run after a tidy
+  would have failed the same way. Both scripts read `--last boot`. A
+  login that reopens nothing but Finder logs `previouslyRunningApps
+  count:1`, `--- Index:0, bundleID:com.apple.finder` and `unstopApps: |
+  skipping Finder`, and no `Launching:` line; two later boots of a tidied
+  image logged exactly that, with no System Settings process.
 - **Rule: tidy the image, assert at run time.** `provision/40-tidy.sh`
   (`make bake`'s stage 4) logs in once more, kills every app the login
   reopened besides Finder, waits for the snapshot that no longer names

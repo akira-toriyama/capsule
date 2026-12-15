@@ -50,8 +50,10 @@ done
 [ -n "$IP" ] || die "$IMG never ran an ssh command — $RUNLOG"
 sshvm() { ssh -n "${SSH_OPTS[@]}" "admin@$IP" "$1"; }
 
+# `--last boot`: the previous boot's pass is still in the log, and on a
+# second run within 10 min `--last 10m` read it as this login's.
 tal_log() {
-  sshvm "sudo -n /usr/bin/log show --last 10m --style compact --predicate 'subsystem == \"com.apple.loginwindow.logging\" AND category == \"TAL\"'" 2>/dev/null
+  sshvm "sudo -n /usr/bin/log show --last boot --style compact --predicate 'subsystem == \"com.apple.loginwindow.logging\" AND category == \"TAL\"'" 2>/dev/null
 }
 
 # 1. The login's reopen pass. It ran 1-25 s after the first ssh answered

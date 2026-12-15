@@ -440,8 +440,11 @@ vmsh 'nohup caffeinate -u -t 1800 >/dev/null 2>&1 </dev/null & echo awake' >/dev
 # nothing (t-sqky, docs/design.md "A fresh clone's login"). So the loop
 # waits for the pass, refuses an image whose login reopens any other app,
 # and checks System Settings again after the drive.
+# `--last boot`, never a time window: a clone carries its base's unified
+# log, and `--last 10m` within 10 min of 40-tidy.sh's boot returned that
+# boot's pass with its "Launching:" line as if it were this login's.
 tal_log() {
-  vmsh "sudo -n /usr/bin/log show --last 10m --style compact --predicate 'subsystem == \"com.apple.loginwindow.logging\" AND category == \"TAL\"'" 2>/dev/null
+  vmsh "sudo -n /usr/bin/log show --last boot --style compact --predicate 'subsystem == \"com.apple.loginwindow.logging\" AND category == \"TAL\"'" 2>/dev/null
 }
 # settings_procs <when> — fail, keeping the process list, if anything of
 # System Settings runs.
