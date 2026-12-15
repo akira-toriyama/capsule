@@ -21,13 +21,13 @@
 #      click, a double-click puts it back to [tree]; on a keyed panel a
 #      right-click opens the desktop menu, whose Search opens the field
 #                                                   — the band's hosting view
-#   4. pointing at a window row on the inactive workspace shows the preview
-#      overlay beside the panel                     — OverlayShell (hover preview)
-#   5. dragging a tiled TextEdit window shows the prediction overlay over the
+#   4. dragging a tiled TextEdit window shows the prediction overlay over the
 #      tiles, and it goes away on release           — OverlayShell (DnD veil)
-#   6. a row click focuses its window, also between two windows of one app
+#   5. a row click focuses its window, also between two windows of one app
 #                                                   — the panel never holds key
 #                                                     or main while focusing
+#   6. pointing at a window row on the inactive workspace shows the preview
+#      overlay beside the panel                     — OverlayShell (hover preview)
 #   7. every facet window on screen is listed in windows-*.txt (a 500x500
 #      window nobody could name was seen in t-2d89's run); said, not failed
 #
@@ -35,9 +35,15 @@
 # same driver measures main as the baseline). A step whose precondition is
 # missing (no panel frame, no row) stops the run.
 #
-# Nothing asserted follows a screenshot (the capture alert takes focus
-# 10-16 s later, docs/design.md "Keys into an app that takes key"); the one
-# screenshot is the last thing the driver does.
+# Nothing asserted follows a capture (the capture alert takes focus 10-16 s
+# later, docs/design.md "Keys into an app that takes key"). facet captures
+# too: the hover preview is a ScreenCaptureKit capture, so it is the last
+# asserted step, and the fixture turns facet's background thumbnail capture
+# off. The one screenshot is the last thing the driver does. (Run 2 on
+# 2026-12-15, with the background capture on and the preview at step 4: the
+# row clicks after it left facet in front on main and on the branch, and the
+# final screenshot showed facet's "bypass the private window picker" alert —
+# the suspected cause, not proven.)
 
 PET_OUTSET=24
 # Fixture [tree] geometry, top-left origin — where the band's double-click
@@ -331,30 +337,8 @@ drive() {
     fail "3c. the tree did not take key back for the band's right-click"
   fi
 
-  # --- 4. hover preview of a parked window -------------------------------------
-  # Hand focus away again, so the pointer hovers a passive tree.
-  click "$tex" "$tey" left
-  sleep 2
-  ax_dump facet rows || { fail "AX dump of the tree rows failed"; return 1; }
-  local gx gy
-  read -r gx gy <<<"$(center_of "$ART/rows.txt" '(?i)green-1')"
-  if [ -z "$gy" ]; then
-    fail "4. no green-1 row in the tree (is it on Beta? see $ART/rows.txt, $ART/app.log)"
-  else
-    click "$gx" "$gy" move
-    sleep 3
-    ax_dump facet preview || { fail "AX dump during the hover failed"; return 1; }
-    inventory "$ART/preview.txt" preview
-    others_of "$ART/preview.txt" "$px" "$py" "$pw" "$ph" >"$ART/preview-others.txt"
-    if [ -s "$ART/preview-others.txt" ]; then
-      say "4. pointing at green-1 (Beta) showed an overlay: $(head -1 "$ART/preview-others.txt")"
-    else
-      fail "4. no preview overlay while pointing at green-1 (see $ART/windows-preview.txt; screen recording denied would also do this — check $ART/app.log)"
-    fi
-  fi
-
-  # --- 5. DnD prediction over the tiles -------------------------------------------
-  # Move the pointer off the tree (blue-1), so the hover preview ends.
+  # --- 4. DnD prediction over the tiles -------------------------------------------
+  # Move the pointer off the tree (onto blue-1).
   click "$tex" "$tey" move
   sleep 2
   ax_dump TextEdit te-tiles || { fail "AX dump of TextEdit failed"; return 1; }
@@ -394,33 +378,68 @@ drive() {
   local wide
   wide=$(awk '$3 >= 400' "$ART/dnd-mid-others.txt" | head -1)
   if [ -n "$wide" ]; then
-    say "5a. mid-drag the prediction overlay covers the tiles: $wide"
+    say "4a. mid-drag the prediction overlay covers the tiles: $wide"
   else
-    fail "5a. no wide overlay mid-drag (see $ART/windows-dnd-mid.txt, $ART/dnd-aim.txt; app.log 'rwdrag')"
+    fail "4a. no wide overlay mid-drag (see $ART/windows-dnd-mid.txt, $ART/dnd-aim.txt; app.log 'rwdrag')"
   fi
   if awk '$3 >= 400' "$ART/dnd-after-others.txt" | grep -q .; then
-    fail "5b. the prediction overlay is still up after the drop (see $ART/windows-dnd-after.txt)"
+    fail "4b. the prediction overlay is still up after the drop (see $ART/windows-dnd-after.txt)"
   else
-    say "5b. the prediction overlay went away on release"
+    say "4b. the prediction overlay went away on release"
   fi
 
-  # --- 6. a row click focuses its window ---------------------------------------
-  local row title
+  # --- 5. a row click focuses its window ---------------------------------------
+  local row title gx gy
   for row in red-1 blue-1; do
     vm open -a Finder >/dev/null 2>&1 || true
     sleep 2
     ax_dump facet rows-$row || { fail "AX dump of the tree rows failed"; return 1; }
     read -r gx gy <<<"$(center_of "$ART/rows-$row.txt" "(?i)$row")"
-    [ -n "$gy" ] || { fail "6. no $row row in the tree (see $ART/rows-$row.txt)"; continue; }
+    [ -n "$gy" ] || { fail "5. no $row row in the tree (see $ART/rows-$row.txt)"; continue; }
     click "$gx" "$gy" left
     sleep 3
     title="$(front_window_title te-front-$row)"
     if [ "$(front_app)" = "TextEdit" ] && [[ "$title" == "$row"* ]]; then
-      say "6. a click on the $row row focused TextEdit's $row window"
+      say "5. a click on the $row row focused TextEdit's $row window"
     else
-      fail "6. a click on the $row row left front app '$(front_app)', TextEdit's front window '$title' (see $ART/te-front-$row.txt)"
+      fail "5. a click on the $row row left front app '$(front_app)', TextEdit's front window '$title' (see $ART/te-front-$row.txt)"
     fi
   done
+
+  # --- 6. hover preview of a parked window -------------------------------------
+  # Last of the asserted steps: the capture it makes can raise the private
+  # window picker alert, which takes focus 10-16 s later. Hand focus to
+  # TextEdit first, so the pointer hovers a passive tree.
+  click "$tex" "$tey" left
+  sleep 2
+  ax_dump facet rows || { fail "AX dump of the tree rows failed"; return 1; }
+  read -r gx gy <<<"$(center_of "$ART/rows.txt" '(?i)green-1')"
+  if [ -z "$gy" ]; then
+    fail "6. no green-1 row in the tree (is it on Beta? see $ART/rows.txt, $ART/app.log)"
+  else
+    click "$gx" "$gy" move
+    # The preview is a ScreenCaptureKit capture, which can take seconds in
+    # the guest: poll for the overlay instead of one fixed wait. The popover
+    # is at most 320 pt wide (facet's popoverFrame); the width filter keeps
+    # a DnD veil left over from step 4 (>= 400) from passing for it.
+    for i in $(seq 1 10); do
+      sleep 1
+      ax_dump facet preview || continue
+      others_of "$ART/preview.txt" "$px" "$py" "$pw" "$ph" | awk '$3 <= 320' >"$ART/preview-others.txt"
+      [ -s "$ART/preview-others.txt" ] && break
+    done
+    [ -s "$ART/preview.txt" ] || { fail "AX dump during the hover failed"; return 1; }
+    inventory "$ART/preview.txt" preview
+    if [ -s "$ART/preview-others.txt" ]; then
+      say "6. pointing at green-1 (Beta) showed an overlay: $(head -1 "$ART/preview-others.txt")"
+    else
+      # facet's FACET_DEBUG trace splits the miss: `tree hover` (the hover
+      # reached facet), `preview: request` (a target after the dwell),
+      # `capture wid=` (skipped or not listed), `capture failed` (SCK
+      # refused), `previewOverlay show` (the overlay was ordered front).
+      fail "6. no preview overlay while pointing at green-1 (see $ART/windows-preview.txt; in $ART/app.log: $(app_log | grep -cE 'tree hover|preview: request|capture wid=|capture failed|previewOverlay show') hover/preview/capture lines)"
+    fi
+  fi
 
   # --- 7. inventory at the end, then the screenshot ------------------------------
   if ax_dump facet end; then inventory "$ART/end.txt" end; fi

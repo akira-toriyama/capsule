@@ -11,6 +11,12 @@
 # the panel back exactly here. `line-pets` puts the pets overlay on the
 # panel.
 #
+# `[grid] thumbnail-refresh-seconds = 0` turns off facet's background
+# window capture. Every ScreenCaptureKit capture can raise macOS's "bypass the
+# system private window picker" alert, which takes focus (docs/design.md
+# "Keys into an app that takes key"); with it off, the only capture of the
+# run is the hover preview, which the driver takes last.
+#
 # [config] auto-persistence is deliberately absent (off): nothing the run
 # does may be written back over the fixture.
 
@@ -28,3 +34,6 @@ pos-y = 80
 width = 260
 height = 360
 line-pets = ["chomp", "ghost"]
+
+[grid]
+thumbnail-refresh-seconds = 0
