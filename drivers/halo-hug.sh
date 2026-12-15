@@ -20,9 +20,9 @@
 #        a. atomic replace — BSD `sed -i ""` writes a new file and
 #           renames it over config.toml (the driver asserts the inode
 #           changed): exclude Calculator, the ring must leave it;
-#        b. in-place write — `cat >` truncates and rewrites the SAME
-#           inode (asserted): put `apps = []` back, the ring must hug
-#           Calculator again.
+#        b. in-place write — `cp` over the file truncates and rewrites
+#           the SAME inode (asserted): put `apps = []` back, the ring
+#           must hug Calculator again.
 #      "Leave it" means no overlay, OR an overlay that no longer
 #      measures Calculator +48/+48: excluding the frontmost window moves
 #      the ring to the next non-excluded one (FocusResolver.focused), and
@@ -118,12 +118,17 @@ drive() {
   }
   say "atomic replace (inode $ino0 -> $ino1) moved the ring off Calculator — halo live-reads the fixture"
 
-  # Leg b: in-place write. Put `apps = []` back through `cat >`, which
-  # keeps the inode; the reload must bring the overlay back.
-  vmsh "sed 's/^apps = .*/apps = []/' $cfg >/tmp/halo-restore.toml && cat /tmp/halo-restore.toml >$cfg"
+  # Leg b: in-place write. Put `apps = []` back through `cp`, which opens
+  # the existing file with O_TRUNC and writes it from the same process,
+  # as an editor's in-place save does. Not `cat >`: the shell truncates
+  # at the redirection and only then execs cat, and in a fresh clone that
+  # gap outlasted halo's 150 ms debounce — two reloads, the first of an
+  # EMPTY config.toml (all defaults, so the shake fired although the
+  # fixture turns it off), 1.4 s before the second (2026-12-15).
+  vmsh "sed 's/^apps = .*/apps = []/' $cfg >/tmp/halo-restore.toml && cp /tmp/halo-restore.toml $cfg"
   ino2="$(vmsh "stat -f %i $cfg")"
   [ "$ino2" = "$ino1" ] || {
-    fail "cat > replaced config.toml (inode $ino1 -> $ino2) — the in-place leg proves nothing"
+    fail "cp replaced config.toml (inode $ino1 -> $ino2) — the in-place leg proves nothing"
     return 1
   }
   wait_hug yes halo-ax-restored "$cw" "$ch" || {
