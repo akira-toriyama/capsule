@@ -31,6 +31,39 @@ summon_tree() {
   return 1
 }
 
+# settle_lab — verify.sh kills System Settings at run start, but in a fresh
+# clone it can come back after that (t-2d89 gate run 1: a System Settings
+# window appeared ~15 s after facet launched, took key from the tree, and the
+# `t` typed next went nowhere). Every key this driver types needs facet to
+# hold key, so kill it until it has stayed gone for 5 s in a row.
+settle_lab() {
+  local quiet=0
+  for _ in $(seq 1 40); do
+    if vm pgrep -f "System Settings.app/Contents" >/dev/null 2>&1; then
+      vmsh 'pkill -f "System Settings.app/Contents" 2>/dev/null; true'
+      quiet=0
+    else
+      quiet=$((quiet + 1))
+      [ "$quiet" -ge 5 ] && return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+# take_key — re-send `--view tree` (idempotent; it re-keys the tree) and
+# confirm from the FACET_DEBUG log that the tree holds key: its last
+# `panelKey` line is `gained`. A typed key then reaches facet, and a step
+# that fails after this is facet's failure, not a stolen focus.
+take_key() {
+  for _ in $(seq 1 5); do
+    vm "$GUEST_APP/Contents/MacOS/facet" --view tree >/dev/null 2>&1
+    sleep 1
+    app_log | grep 'panelKey ' | tail -1 | grep -q 'gained' && return 0
+  done
+  return 1
+}
+
 # center_of <file> <perl-regex> — the centre "x y" of the FIRST AX line that
 # matches, from capsule-ax-dump's `at (x,y) WxH`. Empty when none matches.
 # perl, not awk: BSD awk's match() has no capture array.
@@ -55,7 +88,7 @@ right_click_at() {
 
 drive() {
   launch_and_wait "/Contents/MacOS/facet" "facet server" || return 1
-  sleep 3
+  settle_lab || say "lab: System Settings kept coming back for 40 s — keys may miss facet"
   summon_tree || {
     app_log >"$ART/app.log"
     fail "tree never showed the fixture workspaces (see $ART/tree-ax.txt, $ART/app.log)"
@@ -64,6 +97,11 @@ drive() {
   say "tree open"
 
   # --- 1. tag editor opens ------------------------------------------------
+  take_key || {
+    app_log >"$ART/app.log"
+    fail "the tree never held key, so no typed key can reach facet (see $ART/app.log: panelKey lines)"
+    return 1
+  }
   pb type "t" >/dev/null 2>&1
   ax_wait facet tag-open 5 '"Tags"' || {
     app_log >"$ART/app.log"
@@ -125,6 +163,11 @@ drive() {
   say "5. Return renamed build → ci, Esc closed the editor"
 
   # --- 6. section rename from the tree header ---------------------------------
+  take_key || {
+    app_log >"$ART/app.log"
+    fail "the tree did not take key back after the tag editor closed (see $ART/app.log: panelKey lines)"
+    return 1
+  }
   ax_dump facet tree-before || { fail "AX dump of the tree failed"; return 1; }
   xy="$(center_of "$ART/tree-before.txt" '(?i)AXHeading.*alpha')"
   [ -n "$xy" ] || { fail "no frame for the Alpha header (see $ART/tree-before.txt)"; return 1; }
