@@ -19,13 +19,16 @@
 #     6. the field opens with the label selected; typing + Return renames the
 #        workspace in the tree                        — the same parts, second panel
 #
-# Keys go through `keys` (peekaboo `type`, in-process, visual feedback off) and
-# the pointer through capsule-click, never `pb press` / `pb move`: in gate runs
-# 2-4 a Return sent right after the right-click menu opened never reached facet.
-# The FACET_DEBUG trace showed facet going inactive and coming back in that
-# instant, next to "window created" lines (a window of another process) at the
-# `pb move` and at the Return; the same Return sent later from a shell, with
-# the menu still open, arrived every time and the rename went through.
+# Nothing asserted follows a screenshot. A capture raises macOS's "bypass the
+# system private window picker" alert 10-16 s later, the alert takes focus,
+# and facet's editors hide when facet goes inactive: gate runs 3-5 lost a key
+# or the whole editor that way (docs/design.md, "Keys into an app that takes
+# key"). The screenshots are taken last, by shoot_editors.
+#
+# Keys go through `keys` (peekaboo in-process, visual feedback off) and the
+# pointer through capsule-click: one less process that could take focus while
+# a key is in flight. That is caution, not a measured fix — the losses line
+# up with the capture alert.
 #
 # IME (Japanese conversion) is not driven here: the guest has no input
 # method to compose with. The kit's own tests pin that (sill#245).
@@ -76,6 +79,8 @@ take_key() {
 # gesture, key edge and keyDown) beside the failure, then fail.
 failed() {
   app_log >"$ART/app.log"
+  grep -q 'editPopover: facet went inactive' "$ART/app.log" \
+    && say "lab?: facet went inactive while an editor was up (an alert or another app took focus) — read app.log before blaming facet"
   fail "$1"
 }
 
@@ -93,8 +98,7 @@ center_of() {
 }
 
 # keys <peekaboo type args> — peekaboo in this process (no on-demand daemon)
-# with its visual feedback off, so no window of peekaboo's own comes up while a
-# key is in flight.
+# with its visual feedback off.
 # A peekaboo error is the lab's, not facet's: it is said, with its output in
 # $ART/keys.err, so the step that fails next is not read as facet's failure.
 keys() {
@@ -109,6 +113,31 @@ right_click_at() {
   click "$1" "$2" move
   sleep 1
   click "$1" "$2" right
+}
+
+# shoot_editors — reopen each editor and capture it. Bonus only: a step that
+# misses is said, never failed (the capture alert may land between them).
+shoot_editors() {
+  local xy x y
+  take_key && ax_dump facet tree-shot \
+    && xy="$(center_of "$ART/tree-shot.txt" '(?i)AXHeading.*gamma')" && [ -n "$xy" ] || {
+    say "section editor screenshot skipped (no Gamma header)"; return 0; }
+  read -r x y <<<"$xy"
+  right_click_at "$x" "$y"
+  sleep 1
+  keys "rename"
+  keys --return
+  if ax_wait facet section-shot 3 'AXTextField.*value="Gamma"'; then
+    snap_bonus facet-edit-section
+  else
+    say "section editor screenshot skipped (it did not reopen)"
+  fi
+  keys --escape
+  if take_key && keys "t" && ax_wait facet tags-shot 3 '"Tags"'; then
+    snap_bonus facet-edit-tags
+  else
+    say "tag editor screenshot skipped (it did not reopen)"
+  fi
 }
 
 drive() {
@@ -133,7 +162,6 @@ drive() {
   assert_labels "$ART/tag-open.txt" "tag editor is missing the fixture vocabulary" \
     '"build"' '"docs"' || return 1
   say "1. tag editor open with build / docs"
-  snap_bonus facet-edit-tags
 
   # --- 2. typing filters ----------------------------------------------------
   keys "bu"
@@ -205,7 +233,6 @@ drive() {
     failed "Rename did not open the section editor with \"Alpha\" (see $ART/section-open.txt)"
     return 1
   }
-  snap_bonus facet-edit-section
   keys "Gamma"
   keys --return
   ax_wait facet section-renamed 5 -i 'AXHeading.*gamma' || {
@@ -217,6 +244,14 @@ drive() {
     return 1
   fi
   say "6. section editor renamed Alpha → Gamma"
+
+  # --- screenshots, after the last asserted key -----------------------------
+  # A capture raises macOS's "bypass the system private window picker" alert
+  # (replayd, for the sshd-session responsible process) 10-16 s later, and the
+  # alert takes key and closes an open editor (gate run 5, guest unified log).
+  # So nothing asserted follows a capture: the section editor is reopened on
+  # Gamma and captured, then the tag editor, each a bonus.
+  shoot_editors
 
   app_log >"$ART/app.log"
   vm pkill -f "/Contents/MacOS/facet" >/dev/null 2>&1 || true
