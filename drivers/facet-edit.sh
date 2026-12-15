@@ -18,6 +18,11 @@
 #   section rename (tree header right-click ▸ Rename)
 #     6. the field opens with the label selected; typing + Return renames the
 #        workspace in the tree                        — the same parts, second panel
+#   both
+#     7. no system window took key from an editor     — the one-time-code
+#        AutoFill opt-out in facet's Info.plist (docs/design.md, "Keys into
+#        an app that takes key"); read from the app log, so a popup that
+#        happened to give key back before the next click still fails
 #
 # Nothing asserted follows a screenshot. A capture raises macOS's "bypass the
 # system private window picker" alert 10-16 s later, the alert takes focus,
@@ -81,7 +86,16 @@ failed() {
   app_log >"$ART/app.log"
   grep -q 'editPopover: facet went inactive' "$ART/app.log" \
     && say "lab?: facet went inactive while an editor was up (an alert or another app took focus) — read app.log before blaming facet"
+  grep -q 'took key — from /System/' "$ART/app.log" \
+    && say "facet?: a system window took key from an editor (app.log: 'took key — from /System/') — see step 7"
   fail "$1"
+}
+
+# system_key_takers — app-log lines where a window from a system framework
+# took key while an editor was up (FACET_DEBUG's key-taker trace). Empty when
+# none did.
+system_key_takers() {
+  app_log | grep 'took key — from /System/' || true
 }
 
 # center_of <file> <perl-regex> — the centre "x y" of the FIRST AX line that
@@ -244,6 +258,15 @@ drive() {
     return 1
   fi
   say "6. section editor renamed Alpha → Gamma"
+
+  local takers
+  takers=$(system_key_takers)
+  if [ -n "$takers" ]; then
+    printf '%s\n' "$takers" >"$ART/system-key-takers.txt"
+    failed "a system window took key from an editor — SafariPlatformSupport means facet's Info.plist lost NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac (see $ART/system-key-takers.txt)"
+    return 1
+  fi
+  say "7. no system window took key from an editor"
 
   # --- screenshots, after the last asserted key -----------------------------
   # A capture raises macOS's "bypass the system private window picker" alert

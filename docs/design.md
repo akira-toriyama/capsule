@@ -691,6 +691,18 @@ section editors) measured two things the AX-only profiles never hit:
   "inactive" line is the lab's loss, not the app's: in the kept run-4 VM,
   minutes later and with facet active again, the same Return sent from a
   shell arrived every time and the rename went through.
+- **macOS 26's one-time-code AutoFill takes key from any text field.** An
+  app that does not set `NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac`
+  in its Info.plist gets a SafariPlatformSupport window (`SPRoundedWindow`,
+  level 101, an empty `NSRemoteView`, 312x237 under the field) 3-7 s after
+  its field takes focus, in every facet-edit run before facet opted out
+  (runs 3-7). It holds key for a few seconds; a click that lands then is
+  lost (run 6: the right-click on a row never reached facet). Run 7 passed
+  only because the window gave key back before the click. This is the app's
+  bug, not the lab's — a user hits it too — so the fix is the plist key
+  (facet t-2d89), and facet-edit's step 7 fails when any window from
+  `/System/` took key from an editor, so the opt-out cannot regress behind
+  a lucky timing.
 
 ### Still unproven
 
