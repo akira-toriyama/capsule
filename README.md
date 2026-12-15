@@ -81,7 +81,7 @@ windows, nothing typed by hand.
 | `facet-edit` | AX + keys: the tag editor (`t`) filters, a row right-click ▸ Rename replaces the selected name, Esc closes; a tree header ▸ Rename renames the workspace |
 | `sill-prism` | AX labels: the gallery shows the fixture theme + WidgetPage chrome |
 | `halo` | AX geometry: the ring hugs Calculator at +48/+48; an atomic-replace save moves it off Calculator, an in-place save brings it back, one reload each |
-| `perch` | the app's own AX reader, plus a DNC round trip in the log |
+| `perch` | the app's own AX reader, a DNC round trip in the log, and the running daemon's hot reload: an atomic-replace save and an in-place save, one reload each |
 | `chord` | the daemon's query socket (`verify-tier = "daemon"`) |
 
 A profile's `verify-tier` names the gate class: `ax` (the AX dump

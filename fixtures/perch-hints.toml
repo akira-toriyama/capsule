@@ -4,13 +4,17 @@
 # sounds, auto-click off (Calculator has many buttons, but a unique
 # match must still never click by itself in a verify run).
 #
-# roles = ["Button"] is load-bearing twice over:
-#   - phase A: `ax --dump` over Calculator enumerates exactly the
-#     digit/operator buttons — labels "1"…"9" are the assert.
+# roles = ["Button"] is load-bearing three times over:
+#   - phase A: `ax --dump` over Calculator enumerates its keypad
+#     buttons — a count of at least 10 is the assert (their titles
+#     read "<no title>", so no label text is).
 #   - phase B: the driver seds this line to ["Slider"] IN THE GUEST
-#     (Calculator has none) and re-dumps; `found 0 labelable` can only
-#     come from perch re-reading THIS file at THIS path. Keep the
-#     array on one line — the sed matches this exact text.
+#     (Calculator has none, atomic replace) and re-dumps; `found 0
+#     labelable` can only come from perch re-reading THIS file at THIS
+#     path, and the running daemon's activation must find nothing too.
+#   - phase C: the driver writes ["Button"] back in place (`cp`); the
+#     daemon reloads again and labels Calculator. Keep the array on one
+#     line — both seds match a single `roles = ` line.
 
 [hotkey]
 active = "shift+space"
