@@ -23,11 +23,12 @@
 #                                                   — the band's hosting view
 #   4. dragging a tiled TextEdit window shows the prediction overlay over the
 #      tiles, and it goes away on release           — OverlayShell (DnD veil)
-#   5. a row click focuses its window, also between two windows of one app
+#   5. a row click on a passive tree wakes it (facet's R12), the second
+#      focuses its window, between two windows of one app
 #                                                   — the panel never holds key
 #                                                     or main while focusing
-#   6. pointing at a window row on the inactive workspace shows the preview
-#      overlay beside the panel                     — OverlayShell (hover preview)
+#   6. the keyboard cursor on a window row of the inactive workspace shows
+#      the preview overlay beside the panel         — OverlayShell (preview)
 #   7. every facet window on screen is listed in windows-*.txt (a 500x500
 #      window nobody could name was seen in t-2d89's run); said, not failed
 #
@@ -37,13 +38,11 @@
 #
 # Nothing asserted follows a capture (the capture alert takes focus 10-16 s
 # later, docs/design.md "Keys into an app that takes key"). facet captures
-# too: the hover preview is a ScreenCaptureKit capture, so it is the last
+# too: the preview is a ScreenCaptureKit capture, so it is the last
 # asserted step, and the fixture turns facet's background thumbnail capture
 # off. The one screenshot is the last thing the driver does. (Run 2 on
-# 2026-12-15, with the background capture on and the preview at step 4: the
-# row clicks after it left facet in front on main and on the branch, and the
-# final screenshot showed facet's "bypass the private window picker" alert —
-# the suspected cause, not proven.)
+# 2026-12-15, with the background capture on, ended on facet's own "bypass
+# the system private window picker" alert in the final screenshot.)
 
 PET_OUTSET=24
 # Fixture [tree] geometry, top-left origin — where the band's double-click
@@ -397,35 +396,70 @@ drive() {
   fi
 
   # --- 5. a row click focuses its window ---------------------------------------
-  local row title gx gy
-  for row in red-1 blue-1; do
-    vm open -a Finder >/dev/null 2>&1 || true
-    sleep 2
+  # facet's R12 (Controller+ActiveMode `activateTreeRow`): the first click on
+  # a PASSIVE tree only wakes keyboard nav and parks the cursor on the row;
+  # the second click acts. So each row takes two clicks: the first must key
+  # the panel and focus nothing, the second must hand key back and bring
+  # that TextEdit window to the front. Two windows of one app, each from the
+  # other: start with the one that is not TextEdit's front window now (the
+  # drag in step 4 fronted the dragged one). (Run 3, 2026-12-15, clicked
+  # once after fronting Finder: R12 woke the tree both times, and the
+  # Finder window became a third tile on Alpha.)
+  local row title gx gy order wakes
+  title="$(front_window_title te-front-start)"
+  if [[ "$title" == red-1* ]]; then order="blue-1 red-1"; else order="red-1 blue-1"; fi
+  app_log | grep 'panelKey ' | tail -1 | grep -q 'lost' \
+    || say "lab?: the tree is not passive before step 5 (last panelKey line: $(app_log | grep 'panelKey ' | tail -1))"
+  for row in $order; do
     ax_dump facet rows-$row || { failed_log; fail "AX dump of the tree rows failed"; return 1; }
     read -r gx gy <<<"$(center_of "$ART/rows-$row.txt" "(?i)$row")"
     [ -n "$gy" ] || { fail "5. no $row row in the tree (see $ART/rows-$row.txt)"; continue; }
+    wakes=$(app_log | grep -c 'panelKey gained' || true)
+    click "$gx" "$gy" left
+    sleep 2
+    if [ "$(app_log | grep -c 'panelKey gained' || true)" -gt "$wakes" ] && [ "$(front_app)" = "facet" ]; then
+      say "5. ($row) the first click woke the passive tree (panelKey gained, facet in front)"
+    else
+      fail "5. ($row) the first click did not wake the tree: front app '$(front_app)', last panelKey line '$(app_log | grep 'panelKey ' | tail -1)'"
+    fi
     click "$gx" "$gy" left
     sleep 3
     title="$(front_window_title te-front-$row)"
     if [ "$(front_app)" = "TextEdit" ] && [[ "$title" == "$row"* ]]; then
-      say "5. a click on the $row row focused TextEdit's $row window"
+      say "5. ($row) the second click focused TextEdit's $row window"
     else
-      fail "5. a click on the $row row left front app '$(front_app)', TextEdit's front window '$title' (see $ART/te-front-$row.txt)"
+      fail "5. ($row) the second click left front app '$(front_app)', TextEdit's front window '$title' (see $ART/te-front-$row.txt)"
     fi
   done
 
-  # --- 6. hover preview of a parked window -------------------------------------
+  # --- 6. preview of a parked window ---------------------------------------------
   # Last of the asserted steps: the capture it makes can raise the private
-  # window picker alert, which takes focus 10-16 s later. Hand focus to
-  # TextEdit first, so the pointer hovers a passive tree.
-  click "$tex" "$tey" left
-  sleep 2
-  ax_dump facet rows || { fail "AX dump of the tree rows failed"; return 1; }
+  # window picker alert, which takes focus 10-16 s later.
+  #
+  # The preview follows the hovered row, else the keyboard cursor. In the
+  # guest a capsule-click pointer move has never reached sill's SwiftUI
+  # `.onHover` (run 3, 2026-12-15: no `tree hover` line on main or the
+  # branch, passive or keyed panel), so the hover is only said; the asserted
+  # source is the cursor: one click on green-1's row of the passive tree
+  # wakes it and parks the cursor there (R12, see step 5), and the cursor on
+  # a window of the inactive workspace previews it.
+  app_log | grep 'panelKey ' | tail -1 | grep -q 'lost' \
+    || say "lab?: the tree is not passive before step 6 (last panelKey line: $(app_log | grep 'panelKey ' | tail -1))"
+  ax_dump facet rows || { failed_log; fail "AX dump of the tree rows failed"; return 1; }
   read -r gx gy <<<"$(center_of "$ART/rows.txt" '(?i)green-1')"
   if [ -z "$gy" ]; then
     fail "6. no green-1 row in the tree (is it on Beta? see $ART/rows.txt, $ART/app.log)"
   else
+    local hovers
+    hovers=$(app_log | grep -c 'tree hover' || true)
     click "$gx" "$gy" move
+    sleep 2
+    if [ "$(app_log | grep -c 'tree hover' || true)" -gt "$hovers" ]; then
+      say "6. (said) the pointer move over green-1 reached facet's hover"
+    else
+      say "lab: the pointer move over green-1 logged no 'tree hover' (SwiftUI .onHover not reached in the guest)"
+    fi
+    click "$gx" "$gy" left
     # The preview is a ScreenCaptureKit capture, which can take seconds in
     # the guest: poll for the overlay instead of one fixed wait. The popover
     # is at most 320 pt wide (facet's popoverFrame); the width filter keeps
@@ -436,16 +470,16 @@ drive() {
       others_of "$ART/preview.txt" "$px" "$py" "$pw" "$ph" | awk '$3 <= 320' >"$ART/preview-others.txt"
       [ -s "$ART/preview-others.txt" ] && break
     done
-    [ -s "$ART/preview.txt" ] || { fail "AX dump during the hover failed"; return 1; }
+    [ -s "$ART/preview.txt" ] || { fail "AX dump during the preview failed"; return 1; }
     inventory "$ART/preview.txt" preview
     if [ -s "$ART/preview-others.txt" ]; then
-      say "6. pointing at green-1 (Beta) showed an overlay: $(head -1 "$ART/preview-others.txt")"
+      say "6. the cursor on green-1 (Beta) showed the preview overlay: $(head -1 "$ART/preview-others.txt")"
     else
-      # facet's FACET_DEBUG trace splits the miss: `tree hover` (the hover
-      # reached facet), `preview: request` (a target after the dwell),
-      # `capture wid=` (skipped or not listed), `capture failed` (SCK
-      # refused), `previewOverlay show` (the overlay was ordered front).
-      fail "6. no preview overlay while pointing at green-1 (see $ART/windows-preview.txt; in $ART/app.log: $(app_log | grep -cE 'tree hover|preview: request|capture wid=|capture failed|previewOverlay show') hover/preview/capture lines)"
+      # facet's FACET_DEBUG trace splits the miss: `preview: request` (a
+      # target after the dwell), `capture wid=` (skipped or not listed),
+      # `capture failed` (SCK refused), `previewOverlay show` (the overlay
+      # was ordered front).
+      fail "6. no preview overlay with the cursor on green-1 (see $ART/windows-preview.txt; in $ART/app.log: $(app_log | grep -cE 'preview: request|capture wid=|capture failed|previewOverlay show') preview/capture lines)"
     fi
   fi
 
