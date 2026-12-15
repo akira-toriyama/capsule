@@ -9,7 +9,8 @@
 # perch's pills are pixels (no AX text of their own), but its core is
 # an AX READER, and `perch ax --dump` runs that reader standalone,
 # loading the config fresh per invocation. Five gates:
-#   1. daemon-proof — the server starts and logs "controller: started".
+#   1. daemon-proof — the server starts and logs "controller: started"
+#      (polled for up to 90 s: a fresh clone's first exec is slow).
 #   2. reader-proof — `ax --dump` with Calculator frontmost enumerates
 #      a keypad-sized set of Buttons through perch's own AXSource: the
 #      wrapper AX grant armed perch's walker.
@@ -39,6 +40,16 @@ count_log() {
   grep -c -- "$1" "$ART/app.log" || true
 }
 
+# wait_log <pattern> <seconds> — poll the app log every second until a
+# line matches. Returns 1 if none does in time.
+wait_log() {
+  for _ in $(seq 1 "$2"); do
+    sleep 1
+    [ "$(count_log "$1")" != 0 ] && return 0
+  done
+  return 1
+}
+
 # wait_count <pattern> <n> — poll the app log every second (10 tries)
 # until exactly <n> lines match. Returns 1 if it never gets there.
 wait_count() {
@@ -58,13 +69,17 @@ drive() {
   wait_proc "Calculator" || { fail "Calculator never started"; return 1; }
   sleep 2
 
+  # Daemon-proof. Poll, never a fixed sleep: in a fresh clone the first
+  # exec of the ad-hoc bundle took ~43 s to perch's first log line and
+  # 5.5 s more to "controller: started" (2026-12-15, t-hx78; a `sleep 3`
+  # read the log before the controller existed, twice).
   launch_and_wait "/Contents/MacOS/perch" "perch daemon" || return 1
-  sleep 3
-  app_log >"$ART/app.log"
-  grep -q "controller: started" "$ART/app.log" || {
-    fail "daemon never logged 'controller: started' (see $ART/app.log)"
+  local t0=$SECONDS
+  wait_log "controller: started" 90 || {
+    fail "daemon never logged 'controller: started' within 90 s (see $ART/app.log)"
     return 1
   }
+  say "daemon-proof — controller started $((SECONDS - t0)) s after launch"
 
   # Reader-proof. Structure, not titles: Calculator's SwiftUI buttons
   # expose NO title through perch's label extraction (measured
