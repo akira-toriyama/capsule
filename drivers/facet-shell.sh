@@ -351,30 +351,34 @@ drive() {
   local fx=$((rx + rw / 2)) fy=$((ry + 12)) tx=$((bx + bw / 2)) ty=$((by + bh / 2))
   echo "red-1=($rx,$ry ${rw}x${rh}) blue-1=($bx,$by ${bw}x${bh}) drag ($fx,$fy) -> ($tx,$ty)" >"$ART/dnd-aim.txt"
   # In the background, slowly, so the overlay can be read mid-drag.
+  local commits i
+  commits=$(app_log | grep -c 'rwdrag commit' || true)
   vmsh "nohup env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false $PB drag \
         --from-coords $fx,$fy --to-coords $tx,$ty --duration 7000 --steps 70 \
         >/tmp/capsule-dnd.out 2>&1 </dev/null & echo started" >/dev/null
-  # The 7000 ms drag takes ~12 s in the guest, and the overlay shows only
-  # once the pointer is over blue-1 (2026-12-15: `rwdrag grab` → `dndOverlay
-  # show` 8 s → `rwdrag commit` 12 s; a fixed 4 s dump missed it and a fixed
-  # 10 s "after" dump came before the drop). So poll for the overlay while
-  # the drag runs, then wait for the drag to end before "after the drop".
-  local i
-  for i in $(seq 1 20); do
+  # Pace the reads by facet's own handling of the drag, not by the peekaboo
+  # process: facet takes the events seconds after peekaboo has posted them
+  # and exited (run 3, 2026-12-15: `rwdrag grab` 09:06:27, `dndOverlay show`
+  # :36, the release :41, `rwdrag commit` :42 — the poll that stopped with
+  # the peekaboo process ended before the overlay came, and the "after" read
+  # came before the commit). So poll for the overlay until facet logs the
+  # commit, then read "after the drop" once it has.
+  for i in $(seq 1 30); do
     sleep 1
-    ax_dump facet dnd-mid || continue
-    others_of "$ART/dnd-mid.txt" "$px" "$py" "$pw" "$ph" >"$ART/dnd-mid-others.txt"
-    awk '$3 >= 400' "$ART/dnd-mid-others.txt" | grep -q . && break
-    vm pgrep -f "$PB drag" >/dev/null 2>&1 || break
+    if ax_dump facet dnd-mid; then
+      others_of "$ART/dnd-mid.txt" "$px" "$py" "$pw" "$ph" >"$ART/dnd-mid-others.txt"
+      awk '$3 >= 400' "$ART/dnd-mid-others.txt" | grep -q . && break
+    fi
+    [ "$(app_log | grep -c 'rwdrag commit' || true)" -gt "$commits" ] && break
   done
   [ -s "$ART/dnd-mid.txt" ] || fail "AX dump mid-drag failed"
   inventory "$ART/dnd-mid.txt" dnd-mid
-  local ended=""
+  local committed=""
   for i in $(seq 1 30); do
-    vm pgrep -f "$PB drag" >/dev/null 2>&1 || { ended=1; break; }
+    [ "$(app_log | grep -c 'rwdrag commit' || true)" -gt "$commits" ] && { committed=1; break; }
     sleep 1
   done
-  [ -n "$ended" ] || say "lab: the peekaboo drag was still running 30 s after the overlay check"
+  [ -n "$committed" ] || say "lab: facet logged no 'rwdrag commit' within 30 s of the overlay check"
   sleep 2
   ax_dump facet dnd-after || fail "AX dump after the drop failed"
   inventory "$ART/dnd-after.txt" dnd-after
@@ -397,7 +401,7 @@ drive() {
   for row in red-1 blue-1; do
     vm open -a Finder >/dev/null 2>&1 || true
     sleep 2
-    ax_dump facet rows-$row || { fail "AX dump of the tree rows failed"; return 1; }
+    ax_dump facet rows-$row || { failed_log; fail "AX dump of the tree rows failed"; return 1; }
     read -r gx gy <<<"$(center_of "$ART/rows-$row.txt" "(?i)$row")"
     [ -n "$gy" ] || { fail "5. no $row row in the tree (see $ART/rows-$row.txt)"; continue; }
     click "$gx" "$gy" left
