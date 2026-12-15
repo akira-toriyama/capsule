@@ -87,19 +87,50 @@ keys() {
     >/dev/null 2>>"$ART/keys.err" || say "lab: peekaboo type $* failed (see $ART/keys.err)"
 }
 
+# tiled_on_alpha — how many windows facet last tiled on workspace 1 (its
+# FACET_DEBUG `native: tile WS 1 frames=N` line), or empty.
+tiled_on_alpha() {
+  app_log | sed -nE 's/.*native: tile WS 1 frames=([0-9]+).*/\1/p' | tail -1
+}
+
+# wait_tiled <n> — poll until facet last tiled <n> windows on workspace 1.
+wait_tiled() {
+  for _ in $(seq 1 20); do
+    [ "$(tiled_on_alpha)" = "$1" ] && return 0
+    sleep 1
+  done
+  return 1
+}
+
 # seed_windows — three TextEdit windows, all adopted into Alpha (the active
-# workspace); the last one opened (green-1, focused) then moves to Beta, so
-# Alpha tiles red-1 | blue-1 and Beta holds one parked window to preview.
+# workspace); green-1 then moves to Beta, so Alpha tiles red-1 | blue-1 and
+# Beta holds one parked window to preview.
+#
+# TextEdit's first launch in a fresh clone can show all three windows at
+# once, ~10 s after the first `open`; a move sent before facet adopts them
+# finds no focused window and is dropped (measured 2026-12-15: `error:
+# window --move-to 2: no focused window`, green-1 stayed on Alpha). So wait
+# for the three tiles, bring green-1 to the front, move it, and wait for
+# Alpha to tile two. A move is re-sent only after it logged that error: a
+# move that went through would take the next focused window with it.
 seed_windows() {
   vm mkdir -p /Users/admin/capsule-seed
-  local n
+  local n errs
   for n in red-1 blue-1 green-1; do
     vmsh "printf '$n\n' > /Users/admin/capsule-seed/$n.txt"
     vm open -a TextEdit "/Users/admin/capsule-seed/$n.txt"
     sleep 3
   done
-  vm "$GUEST_APP/Contents/MacOS/facet" window --move-to 2 >/dev/null 2>&1 || true
-  sleep 3
+  wait_tiled 3 || say "lab: facet never tiled the three TextEdit windows on Alpha (last count: $(tiled_on_alpha))"
+  for _ in 1 2 3; do
+    errs=$(app_log | grep -c 'error: window --move-to' || true)
+    vm open -a TextEdit /Users/admin/capsule-seed/green-1.txt
+    sleep 2
+    vm "$GUEST_APP/Contents/MacOS/facet" window --move-to 2 >/dev/null 2>&1 || true
+    wait_tiled 2 && return 0
+    [ "$(app_log | grep -c 'error: window --move-to' || true)" -gt "$errs" ] || break
+  done
+  say "lab: green-1 did not leave Alpha (last tile count: $(tiled_on_alpha)) — step 4 has no parked window"
 }
 
 # windows_of <dump> — one "x y w h" line per top-level window of an AX dump.
@@ -218,12 +249,16 @@ drive() {
     fail "2a. no pets window at the panel grown by $PET_OUTSET (see $ART/windows-keyed.txt)"
   fi
   # Hand focus to TextEdit: facet leaves keyboard nav and goes inactive.
+  # Click blue-1, the right-hand tile: red-1's centre lies under the panel
+  # (and its pets window), so a click there keys the panel instead (measured
+  # 2026-12-15: `treeMouseDown: blank → performDrag`, `panelKey gained`).
   ax_dump TextEdit te-before || { fail "AX dump of TextEdit failed"; return 1; }
-  local rx ry rw rh bx by bw bh
+  local rx ry rw rh bx by bw bh tex tey
   read -r rx ry rw rh <<<"$(te_window "$ART/te-before.txt" red-1)"
   read -r bx by bw bh <<<"$(te_window "$ART/te-before.txt" blue-1)"
   [ -n "$rh" ] && [ -n "$bh" ] || { failed_log; fail "no red-1 / blue-1 TextEdit window (see $ART/te-before.txt)"; return 1; }
-  click $((rx + rw / 2)) $((ry + rh / 2)) left
+  tex=$((bx + bw / 2)) tey=$((by + bh / 2))
+  click "$tex" "$tey" left
   sleep 3
   app_log | grep 'panelKey ' | tail -1 | grep -q 'lost' \
     || say "lab?: the last panelKey line is not 'lost' after clicking TextEdit"
@@ -253,7 +288,9 @@ drive() {
   fi
   # 3b. double-click the band: back to the fixture's [tree] geometry.
   [ -n "$mh" ] || { mx=$px; my=$py; mw=$pw; }
-  pb click --coords "$((mx + mw / 2)),$((my + 21))" --double >"$ART/band-dbl.out" 2>&1 \
+  # --foreground: with no --app / --pid target peekaboo refuses a background
+  # click ("Background click requires --app, --pid, --window-id …").
+  pb click --coords "$((mx + mw / 2)),$((my + 21))" --double --foreground >"$ART/band-dbl.out" 2>&1 \
     || say "lab: peekaboo double-click returned non-zero (see $ART/band-dbl.out)"
   sleep 2
   ax_dump facet band-reset || { fail "AX dump after the band double-click failed"; return 1; }
@@ -286,7 +323,7 @@ drive() {
 
   # --- 4. hover preview of a parked window -------------------------------------
   # Hand focus away again, so the pointer hovers a passive tree.
-  click $((rx + rw / 2)) $((ry + rh / 2)) left
+  click "$tex" "$tey" left
   sleep 2
   ax_dump facet rows || { fail "AX dump of the tree rows failed"; return 1; }
   local gx gy
@@ -307,7 +344,8 @@ drive() {
   fi
 
   # --- 5. DnD prediction over the tiles -------------------------------------------
-  click $((rx + rw / 2)) $((ry + rh / 2)) move
+  # Move the pointer off the tree (blue-1), so the hover preview ends.
+  click "$tex" "$tey" move
   sleep 2
   ax_dump TextEdit te-tiles || { fail "AX dump of TextEdit failed"; return 1; }
   read -r rx ry rw rh <<<"$(te_window "$ART/te-tiles.txt" red-1)"
