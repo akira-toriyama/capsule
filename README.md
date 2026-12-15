@@ -79,6 +79,7 @@ windows, nothing typed by hand.
 | `facet-isolate` | log + AX: `--view grid` / `--view rail` are refused on an isolate desktop, the tree still renders |
 | `facet-degrade` | AX geometry: by-workspace degrade tree, header-drag probe |
 | `facet-edit` | AX + keys: the tag editor (`t`) filters, a row right-click ▸ Rename replaces the selected name, Esc closes; a tree header ▸ Rename renames the workspace |
+| `facet-shell` | AX geometry + log: the tree takes key; the pets window rides the panel +24 pt and outlives deactivation; a band drag moves a passive panel, a double-click restores `[tree]`, a right-click ▸ Search opens the field; the hover preview and the DnD prediction overlays appear and go; row clicks focus their windows (same app too) |
 | `sill-prism` | AX labels: the gallery shows the fixture theme + WidgetPage chrome |
 | `halo` | AX geometry: the ring hugs Calculator at +48/+48; an atomic-replace save moves it off Calculator, an in-place save brings it back, one reload each |
 | `perch` | the app's own AX reader, a DNC round trip in the log, and the running daemon's hot reload: an atomic-replace save and an in-place save, one reload each |

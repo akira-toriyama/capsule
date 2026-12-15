@@ -1,0 +1,39 @@
+# capsule gate fixture — facet's tree panel shell and its overlays (line
+# pets, hover preview, DnD prediction), driven by drivers/facet-shell.sh.
+#
+# Two named workspaces, so the driver can park a window on the INACTIVE
+# one (the hover preview only previews windows that are not on screen),
+# and both `bsp`, so the active one tiles two windows side by side for the
+# DnD prediction.
+#
+# `[tree]` pins the panel's geometry (all four keys, or none apply): the
+# band drag is measured against it, and the band's double-click must put
+# the panel back exactly here. `line-pets` puts the pets overlay on the
+# panel.
+#
+# `[grid] thumbnail-refresh-seconds = 0` turns off facet's background
+# window capture. Every ScreenCaptureKit capture can raise macOS's "bypass the
+# system private window picker" alert, which takes focus (docs/design.md
+# "Keys into an app that takes key"); with it off, the only capture of the
+# run is the hover preview, which the driver takes last.
+#
+# [config] auto-persistence is deliberately absent (off): nothing the run
+# does may be written back over the fixture.
+
+[[desktop.1.section]]
+label = "Alpha"
+layout = "bsp"
+
+[[desktop.1.section]]
+label = "Beta"
+layout = "bsp"
+
+[tree]
+pos-x = 40
+pos-y = 80
+width = 260
+height = 360
+line-pets = ["chomp", "ghost"]
+
+[grid]
+thumbnail-refresh-seconds = 0

@@ -1,0 +1,29 @@
+# capsule profile: facet-shell — the tree panel's window shell and the
+# overlays around it (facet t-yv9m moved them onto sill: the panel is a
+# `makeWindowShell` panel, the line pets / hover preview / DnD prediction
+# are `OverlayShell`s, the "Desktop N" band is SwiftUI).
+# `make verify PROFILE=facet-shell`.
+#
+# Style: taplo's default (one space around `=`, comments on their own
+# line).
+
+name = "facet-shell"
+
+# Point `branch` at a feature branch only while verifying an unmerged
+# facet PR (see profiles/facet.toml).
+worktree = "/Volumes/workspace/github.com/akira-toriyama/facet"
+branch = "main"
+
+patched-deps = []
+
+build = "CODESIGN_ID=- ./package.sh"
+app = "Facet.app"
+
+fixture = "fixtures/facet-shell.toml"
+fixture-dest = ".config/facet/config.toml"
+
+launch-env = ["FACET_DEBUG=1"]
+
+verify-tier = "screenshot"
+
+driver = "drivers/facet-shell.sh"
