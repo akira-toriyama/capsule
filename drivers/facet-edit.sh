@@ -64,6 +64,13 @@ take_key() {
   return 1
 }
 
+# failed <message> — keep the app log (FACET_DEBUG traces every editor
+# gesture, key edge and keyDown) beside the failure, then fail.
+failed() {
+  app_log >"$ART/app.log"
+  fail "$1"
+}
+
 # center_of <file> <perl-regex> — the centre "x y" of the FIRST AX line that
 # matches, from capsule-ax-dump's `at (x,y) WxH`. Empty when none matches.
 # perl, not awk: BSD awk's match() has no capture array.
@@ -90,22 +97,19 @@ drive() {
   launch_and_wait "/Contents/MacOS/facet" "facet server" || return 1
   settle_lab || say "lab: System Settings kept coming back for 40 s — keys may miss facet"
   summon_tree || {
-    app_log >"$ART/app.log"
-    fail "tree never showed the fixture workspaces (see $ART/tree-ax.txt, $ART/app.log)"
+    failed "tree never showed the fixture workspaces (see $ART/tree-ax.txt, $ART/app.log)"
     return 1
   }
   say "tree open"
 
   # --- 1. tag editor opens ------------------------------------------------
   take_key || {
-    app_log >"$ART/app.log"
-    fail "the tree never held key, so no typed key can reach facet (see $ART/app.log: panelKey lines)"
+    failed "the tree never held key, so no typed key can reach facet (see $ART/app.log: panelKey lines)"
     return 1
   }
   pb type "t" >/dev/null 2>&1
   ax_wait facet tag-open 5 '"Tags"' || {
-    app_log >"$ART/app.log"
-    fail "tag editor did not open on \`t\` (see $ART/tag-open.txt, $ART/app.log)"
+    failed "tag editor did not open on \`t\` (see $ART/tag-open.txt, $ART/app.log)"
     return 1
   }
   assert_labels "$ART/tag-open.txt" "tag editor is missing the fixture vocabulary" \
@@ -116,7 +120,7 @@ drive() {
   # --- 2. typing filters ----------------------------------------------------
   pb type "bu" >/dev/null 2>&1
   ax_wait facet tag-filter 5 ! '"docs"' || {
-    fail "typing \"bu\" did not filter out docs (see $ART/tag-filter.txt)"
+    failed "typing \"bu\" did not filter out docs (see $ART/tag-filter.txt)"
     return 1
   }
   assert_labels "$ART/tag-filter.txt" "the filter hid the match too" '"build"' || return 1
@@ -125,7 +129,7 @@ drive() {
   # --- 3. right-click a row → Rename / Delete -------------------------------
   local xy x y
   xy="$(center_of "$ART/tag-filter.txt" '"build"')"
-  [ -n "$xy" ] || { fail "no frame for the build row (see $ART/tag-filter.txt)"; return 1; }
+  [ -n "$xy" ] || { failed "no frame for the build row (see $ART/tag-filter.txt)"; return 1; }
   read -r x y <<<"$xy"
   right_click_at "$x" "$y"
   sleep 1
@@ -134,43 +138,44 @@ drive() {
   pb press return >/dev/null 2>&1
   # --- 4. Rename fills the field, all selected ------------------------------
   ax_wait facet tag-rename 5 'AXTextField.*value="build"' || {
-    fail "Rename did not put \"build\" in the field — right-click or menu failed (see $ART/tag-rename.txt)"
+    failed "Rename did not put \"build\" in the field — right-click or menu failed (see $ART/tag-rename.txt)"
     return 1
   }
   say "3. right-click opened the menu, Rename filled the field"
   pb type "ci" >/dev/null 2>&1
   ax_wait facet tag-typed 5 'AXTextField.*value="ci"' || {
-    fail "typing over the rename did not REPLACE the name — the select-all is missing (see $ART/tag-typed.txt)"
+    failed "typing over the rename did not REPLACE the name — the select-all is missing (see $ART/tag-typed.txt)"
     return 1
   }
   say "4. typing replaced the selected name"
 
   # --- 5. Return commits, Esc closes -----------------------------------------
   pb press return >/dev/null 2>&1
-  ax_wait facet tag-renamed 5 '"ci"' || {
-    fail "Return did not commit the rename (see $ART/tag-renamed.txt)"
+  # Wait on the ROW: the field already holds "ci", so a bare '"ci"' would
+  # match before Return did anything.
+  ax_wait facet tag-renamed 5 'AXButton desc="ci"' || {
+    failed "Return did not commit the rename (see $ART/tag-renamed.txt)"
     return 1
   }
   if grep -q '"build"' "$ART/tag-renamed.txt"; then
-    fail "the old name is still listed after the rename (see $ART/tag-renamed.txt)"
+    failed "the old name is still listed after the rename (see $ART/tag-renamed.txt)"
     return 1
   fi
   pb press escape >/dev/null 2>&1
   ax_wait facet tag-closed 5 ! '"Tags"' || {
-    fail "Esc did not close the tag editor (see $ART/tag-closed.txt)"
+    failed "Esc did not close the tag editor (see $ART/tag-closed.txt)"
     return 1
   }
   say "5. Return renamed build → ci, Esc closed the editor"
 
   # --- 6. section rename from the tree header ---------------------------------
   take_key || {
-    app_log >"$ART/app.log"
-    fail "the tree did not take key back after the tag editor closed (see $ART/app.log: panelKey lines)"
+    failed "the tree did not take key back after the tag editor closed (see $ART/app.log: panelKey lines)"
     return 1
   }
-  ax_dump facet tree-before || { fail "AX dump of the tree failed"; return 1; }
+  ax_dump facet tree-before || { failed "AX dump of the tree failed"; return 1; }
   xy="$(center_of "$ART/tree-before.txt" '(?i)AXHeading.*alpha')"
-  [ -n "$xy" ] || { fail "no frame for the Alpha header (see $ART/tree-before.txt)"; return 1; }
+  [ -n "$xy" ] || { failed "no frame for the Alpha header (see $ART/tree-before.txt)"; return 1; }
   read -r x y <<<"$xy"
   right_click_at "$x" "$y"
   sleep 1
@@ -179,19 +184,18 @@ drive() {
   pb press up --count 8 >/dev/null 2>&1
   pb press return >/dev/null 2>&1
   ax_wait facet section-open 5 'AXTextField.*value="Alpha"' || {
-    fail "Rename did not open the section editor with \"Alpha\" (see $ART/section-open.txt)"
+    failed "Rename did not open the section editor with \"Alpha\" (see $ART/section-open.txt)"
     return 1
   }
   snap_bonus facet-edit-section
   pb type "Gamma" >/dev/null 2>&1
   pb press return >/dev/null 2>&1
   ax_wait facet section-renamed 5 -i 'AXHeading.*gamma' || {
-    app_log >"$ART/app.log"
-    fail "the workspace was not renamed to Gamma (see $ART/section-renamed.txt, $ART/app.log)"
+    failed "the workspace was not renamed to Gamma (see $ART/section-renamed.txt, $ART/app.log)"
     return 1
   }
   if grep -qi 'AXHeading.*alpha' "$ART/section-renamed.txt"; then
-    fail "Alpha is still a header — typing did not replace the selected label (see $ART/section-renamed.txt)"
+    failed "Alpha is still a header — typing did not replace the selected label (see $ART/section-renamed.txt)"
     return 1
   fi
   say "6. section editor renamed Alpha → Gamma"
