@@ -227,6 +227,13 @@ front_app() {
 
 failed_log() { app_log >"$ART/app.log"; }
 
+# lclick <x> <y> <button> — capsule-click, saying a lost event as the lab's:
+# the helper exits non-zero when the window server never took an event
+# (exit 4, t-n52k) or the ssh failed. The step's own assert still decides.
+lclick() {
+  click "$1" "$2" "$3" || say "lab: capsule-click did not get the $3 at $1,$2 to the window server"
+}
+
 # last_nav_line — facet's latest key / keyboard-nav line. The tree is passive
 # when it is `exitActive` or `panelKey lost`: an act (R12's second click)
 # ends in `exitActive` and logs no `panelKey lost` (run 4, 2026-12-15: the
@@ -284,7 +291,7 @@ drive() {
   [ -n "$rh" ] && [ -n "$bh" ] || { failed_log; fail "no red-1 / blue-1 TextEdit window (see $ART/te-before.txt)"; return 1; }
   if [ "$bx" -ge "$rx" ]; then tex=$((bx + bw / 2)) tey=$((by + bh / 2))
   else tex=$((rx + rw / 2)) tey=$((ry + rh / 2)); fi
-  click "$tex" "$tey" left
+  lclick "$tex" "$tey" left
   sleep 3
   app_log | grep 'panelKey ' | tail -1 | grep -q 'lost' \
     || say "lab?: the last panelKey line is not 'lost' after clicking TextEdit (front app: $(front_app))"
@@ -329,9 +336,9 @@ drive() {
   [ -n "$ph" ] || { failed_log; fail "no tree panel frame after the band steps"; return 1; }
   # 3c. right-click the band of the keyed tree: the desktop menu, Search.
   if take_key; then
-    click $((px + pw / 2)) $((py + 21)) move
+    lclick $((px + pw / 2)) $((py + 21)) move
     sleep 1
-    click $((px + pw / 2)) $((py + 21)) right
+    lclick $((px + pw / 2)) $((py + 21)) right
     sleep 1
     # The desktop menu's only entry is Search; keyboard selection starts on
     # it, so Return picks it (the tree holds key, so the menu takes keys).
@@ -349,7 +356,7 @@ drive() {
 
   # --- 4. DnD prediction over the tiles -------------------------------------------
   # Move the pointer off the tree (onto the right-hand tile).
-  click "$tex" "$tey" move
+  lclick "$tex" "$tey" move
   sleep 2
   ax_dump TextEdit te-tiles || { fail "AX dump of TextEdit failed"; return 1; }
   read -r rx ry rw rh <<<"$(te_window "$ART/te-tiles.txt" red-1)"
@@ -441,14 +448,14 @@ SAMPLER
     read -r gx gy <<<"$(center_of "$ART/rows-$row.txt" "(?i)$row")"
     [ -n "$gy" ] || { fail "5. no $row row in the tree (see $ART/rows-$row.txt)"; continue; }
     wakes=$(app_log | grep -c 'panelKey gained' || true)
-    click "$gx" "$gy" left
+    lclick "$gx" "$gy" left
     sleep 2
     if [ "$(app_log | grep -c 'panelKey gained' || true)" -gt "$wakes" ] && [ "$(front_app)" = "facet" ]; then
       say "5. ($row) the first click woke the passive tree (panelKey gained, facet in front)"
     else
       fail "5. ($row) the first click did not wake the tree: front app '$(front_app)', last panelKey line '$(app_log | grep 'panelKey ' | tail -1)'"
     fi
-    click "$gx" "$gy" left
+    lclick "$gx" "$gy" left
     sleep 3
     title="$(front_window_title te-front-$row)"
     if [ "$(front_app)" = "TextEdit" ] && [[ "$title" == "$row"* ]]; then
@@ -478,14 +485,14 @@ SAMPLER
   else
     local hovers
     hovers=$(app_log | grep -c 'tree hover' || true)
-    click "$gx" "$gy" move
+    lclick "$gx" "$gy" move
     sleep 2
     if [ "$(app_log | grep -c 'tree hover' || true)" -gt "$hovers" ]; then
       say "6. (said) the pointer move over green-1 reached facet's hover"
     else
       say "lab: the pointer move over green-1 logged no 'tree hover' (SwiftUI .onHover not reached in the guest)"
     fi
-    click "$gx" "$gy" left
+    lclick "$gx" "$gy" left
     # The preview is a ScreenCaptureKit capture, which can take seconds in
     # the guest: poll for the overlay instead of one fixed wait. The popover
     # is at most 320 pt wide (facet's popoverFrame); the width filter keeps
