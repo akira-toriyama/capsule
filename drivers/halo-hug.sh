@@ -19,10 +19,15 @@
 #      an editor saves, and watch halo's hot-reload act on each:
 #        a. atomic replace — BSD `sed -i ""` writes a new file and
 #           renames it over config.toml (the driver asserts the inode
-#           changed): exclude Calculator, the overlay must drop;
+#           changed): exclude Calculator, the ring must leave it;
 #        b. in-place write — `cat >` truncates and rewrites the SAME
-#           inode (asserted): put `apps = []` back, the overlay must
-#           return.
+#           inode (asserted): put `apps = []` back, the ring must hug
+#           Calculator again.
+#      "Leave it" means no overlay, OR an overlay that no longer
+#      measures Calculator +48/+48: excluding the frontmost window moves
+#      the ring to the next non-excluded one (FocusResolver.focused), and
+#      a clone can still hold one — System Settings survived the lab
+#      reset in a 2026-12-15 run, and the ring moved onto it (771x673).
 #      Each save must reload exactly once: halo logs one
 #      "config changed → hot-reload" line per reload, and the driver
 #      counts two. Only a daemon reading OUR file at OUR path reacts
@@ -35,6 +40,25 @@ win_wh() {
       split(substr($0, RSTART, RLENGTH), d, "x"); print d[1], d[2]; exit 0
     }
   }' "$1" | grep . || return 1
+}
+
+# wait_hug <yes|no> <artifact-name> <calc-w> <calc-h> — poll halo's AX
+# dump every 2 s (5 tries) until its overlay hugs Calculator (+48/+48,
+# ±2 for AX rounding) or, for `no`, does not: no overlay at all, or one
+# around another window. The last dump stays in $ART.
+wait_hug() {
+  local want="$1" name="$2" cw="$3" ch="$4" w h dw dh hugging
+  for _ in 1 2 3 4 5; do
+    sleep 2
+    ax_dump halo "$name" || continue
+    hugging=no
+    if read -r w h < <(win_wh "$ART/$name.txt"); then
+      dw=$((w - cw - 48)) dh=$((h - ch - 48))
+      [ "${dw#-}" -le 2 ] && [ "${dh#-}" -le 2 ] && hugging=yes
+    fi
+    [ "$hugging" = "$want" ] && return 0
+  done
+  return 1
 }
 
 drive() {
@@ -87,11 +111,12 @@ drive() {
     fail "sed -i kept config.toml's inode ($ino0) — the atomic-replace leg proves nothing"
     return 1
   }
-  ax_wait halo halo-ax-excluded 5 ! '^ *AXWindow' || {
-    fail "overlay survived the exclude edit — halo is not reading the fixture path (see $ART/halo-ax-excluded.txt)"
+  wait_hug no halo-ax-excluded "$cw" "$ch" || {
+    app_log >"$ART/app.log"
+    fail "the ring still hugs Calculator after the exclude edit — halo is not reading the fixture path (see $ART/halo-ax-excluded.txt, $ART/app.log)"
     return 1
   }
-  say "atomic replace (inode $ino0 -> $ino1) dropped the overlay — halo live-reads the fixture"
+  say "atomic replace (inode $ino0 -> $ino1) moved the ring off Calculator — halo live-reads the fixture"
 
   # Leg b: in-place write. Put `apps = []` back through `cat >`, which
   # keeps the inode; the reload must bring the overlay back.
@@ -101,11 +126,12 @@ drive() {
     fail "cat > replaced config.toml (inode $ino1 -> $ino2) — the in-place leg proves nothing"
     return 1
   }
-  ax_wait halo halo-ax-restored 5 '^ *AXWindow' || {
-    fail "overlay did not return after the in-place edit (see $ART/halo-ax-restored.txt)"
+  wait_hug yes halo-ax-restored "$cw" "$ch" || {
+    app_log >"$ART/app.log"
+    fail "the ring did not return to Calculator after the in-place edit (see $ART/halo-ax-restored.txt, $ART/app.log)"
     return 1
   }
-  say "in-place write (inode $ino2 kept) brought the overlay back"
+  say "in-place write (inode $ino2 kept) put the ring back on Calculator"
 
   # One reload per save: two saves, two reload lines.
   app_log >"$ART/app.log"
