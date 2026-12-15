@@ -123,10 +123,20 @@ keys() {
 # right_click_at <x> <y> — park the pointer first: the list reports a
 # secondary click on the row the pointer HOVERS, and hover needs the move to
 # land before the button does (a person's pointer is always there already).
+# Non-zero when capsule-click could not hand an event to the window server
+# (its exit 4) or the ssh failed: the lab's failure, said as such.
 right_click_at() {
-  click "$1" "$2" move
-  sleep 1
-  click "$1" "$2" right
+  click "$1" "$2" move && sleep 1 && click "$1" "$2" right && return 0
+  say "lab: capsule-click did not get the right-click at $1,$2 to the window server"
+  return 1
+}
+
+# right_click_reached_facet — facet's FACET_DEBUG trace logs every mouse-down
+# that reaches an open editor (facet t-n52k). A right-click that opened no
+# menu either never reached facet (the lab's loss) or reached it and facet
+# did nothing with it (facet's bug); this tells the two apart.
+right_click_reached_facet() {
+  app_log | grep -q 'editPopover rightMouseDown'
 }
 
 # shoot_editors — reopen each editor and capture it. Bonus only: a step that
@@ -137,7 +147,7 @@ shoot_editors() {
     && xy="$(center_of "$ART/tree-shot.txt" '(?i)AXHeading.*gamma')" && [ -n "$xy" ] || {
     say "section editor screenshot skipped (no Gamma header)"; return 0; }
   read -r x y <<<"$xy"
-  right_click_at "$x" "$y"
+  right_click_at "$x" "$y" || { say "section editor screenshot skipped (the right-click failed)"; return 0; }
   sleep 1
   keys "rename"
   keys --return
@@ -191,14 +201,18 @@ drive() {
   xy="$(center_of "$ART/tag-filter.txt" '"build"')"
   [ -n "$xy" ] || { failed "no frame for the build row (see $ART/tag-filter.txt)"; return 1; }
   read -r x y <<<"$xy"
-  right_click_at "$x" "$y"
+  right_click_at "$x" "$y" || { failed "the right-click on the build row was not delivered — the lab's failure, not facet's"; return 1; }
   sleep 1
   # The menu is facet's own PopupMenu (not in the AX tree): its first row is
   # Rename and keyboard selection starts there, so Return picks it.
   keys --return
   # --- 4. Rename fills the field, all selected ------------------------------
   ax_wait facet tag-rename 5 'AXTextField.*value="build"' || {
-    failed "Rename did not put \"build\" in the field — right-click or menu failed (see $ART/tag-rename.txt)"
+    if right_click_reached_facet; then
+      failed "Rename did not put \"build\" in the field — facet got the right-click but no Rename followed (see $ART/tag-rename.txt, $ART/app.log)"
+    else
+      failed "Rename did not put \"build\" in the field — the right mouse-down never reached facet (see $ART/app.log)"
+    fi
     return 1
   }
   say "3. right-click opened the menu, Rename filled the field"
@@ -237,7 +251,7 @@ drive() {
   xy="$(center_of "$ART/tree-before.txt" '(?i)AXHeading.*alpha')"
   [ -n "$xy" ] || { failed "no frame for the Alpha header (see $ART/tree-before.txt)"; return 1; }
   read -r x y <<<"$xy"
-  right_click_at "$x" "$y"
+  right_click_at "$x" "$y" || { failed "the right-click on the Alpha header was not delivered — the lab's failure, not facet's"; return 1; }
   sleep 1
   # The tree holds key, so the header menu is type-to-filter: "rename" leaves
   # SECTION ▸ Rename as the only pickable row, highlighted, and Return picks it.

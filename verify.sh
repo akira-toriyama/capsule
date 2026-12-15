@@ -50,6 +50,7 @@ need() { command -v "$1" >/dev/null 2>&1 || {
 need tart
 need yq "profiles are TOML and are parsed on the host"
 need jq "peekaboo's JSON is parsed on the host — the guest is toolchain-free"
+need swiftc "capsule-click is compiled on the host each run (Xcode or the Command Line Tools)"
 
 # Fail fast, and say HOW to get a base, not just that one is missing:
 # bake is human-zero (docs/design.md §Bake result), and the .tvm route
@@ -159,6 +160,23 @@ SIGN_ID="$(codesign -dv --verbose=2 "$STAGE/$APP" 2>&1 |
 say "staged $APP (signed: $SIGN_ID)"
 [ -n "$FIXTURE" ] && cp "$FIXTURE" "$STAGE/fixture.toml"
 
+# capsule-click rides the share, compiled here — not baked into the base:
+# a helper fix then takes effect on the next run, not the next bake (t-n52k).
+# Cached by the source's hash, so runs from clones that differ never swap
+# binaries; built under a temp name and moved, so concurrent runs never see
+# half a file. Any binary started over SSH is covered by the ssh-context
+# grant (provision/30-consent-core.sh), wherever it lives.
+CLICK_SRC="helpers/click.swift"
+CLICK_BIN="$HOME/.tart/capsule-helpers/capsule-click-$(shasum -a 256 "$CLICK_SRC" | cut -c1-12)"
+if [ ! -x "$CLICK_BIN" ]; then
+  mkdir -p "$(dirname "$CLICK_BIN")"
+  swiftc -O -target "$(uname -m)-apple-macos26.0" -o "$CLICK_BIN.$$" "$CLICK_SRC" \
+    >>"$ART/build.log" 2>&1 \
+    || { echo "verify: $CLICK_SRC did not compile (see $ART/build.log)" >&2; exit 1; }
+  mv -f "$CLICK_BIN.$$" "$CLICK_BIN"
+fi
+cp "$CLICK_BIN" "$STAGE/capsule-click"
+
 EXE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' \
         "$STAGE/$APP/Contents/Info.plist" 2>/dev/null || echo "")"
 [ -n "$EXE" ] || { echo "verify: $APP has no CFBundleExecutable" >&2; exit 1; }
@@ -234,7 +252,7 @@ say "clone up at $IP"
 
 # --- guest helpers (the driver's whole vocabulary) ------------------
 PB="/Users/admin/peekaboo/bin/peekaboo"
-CLICK="/Users/admin/capsule-helpers/capsule-click"
+CLICK="$SHARE/capsule-click"
 AXDUMP="/Users/admin/capsule-helpers/capsule-ax-dump"
 
 q() { local a out=""; for a in "$@"; do out+="$(printf '%q' "$a") "; done; printf '%s' "$out"; }

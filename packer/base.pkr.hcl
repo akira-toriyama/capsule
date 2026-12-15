@@ -3,8 +3,9 @@
 # Encodes what the 2026-08-03 bring-up gate PROVED (docs/design.md
 # §Gate result). The guest stays toolchain-free: apps are built and
 # signed on the HOST and arrive over a read-only virtiofs share at run
-# time. peekaboo and the compiled click helper are shipped in as
-# binaries — nothing is compiled or brew-installed inside the guest.
+# time. peekaboo and the compiled AX walker are shipped in as binaries —
+# nothing is compiled or brew-installed inside the guest. The click
+# helper is not baked: verify.sh ships it over the share each run.
 #
 # TCC grants are NOT baked here (packer talks over SSH; consent needs
 # the GUI session) — bake.sh runs provision/30-consent-core.sh against
@@ -42,12 +43,6 @@ variable "peekaboo_dir" {
   type = string
 }
 
-# Host path of the pre-compiled click helper (bake.sh compiles
-# helpers/click.swift with the host swiftc — the guest has no CLT).
-variable "click_bin" {
-  type = string
-}
-
 # Host path of the pre-compiled AX-tree walker (helpers/ax-dump.swift).
 # It replaces peekaboo for the AX tier: inspect-ui cannot descend
 # SwiftUI accessibility containers (measured 2026-08-04).
@@ -82,11 +77,6 @@ build {
   }
 
   provisioner "file" {
-    source      = var.click_bin
-    destination = "/Users/admin/capsule-helpers/capsule-click"
-  }
-
-  provisioner "file" {
     source      = var.axdump_bin
     destination = "/Users/admin/capsule-helpers/capsule-ax-dump"
   }
@@ -97,7 +87,7 @@ build {
       "mkdir -p /Users/admin/.ssh",
       "grep -qF \"$CAPSULE_PUBKEY\" /Users/admin/.ssh/authorized_keys 2>/dev/null || echo \"$CAPSULE_PUBKEY\" >> /Users/admin/.ssh/authorized_keys",
       "chmod 700 /Users/admin/.ssh && chmod 600 /Users/admin/.ssh/authorized_keys",
-      "chmod +x /Users/admin/capsule-helpers/capsule-click /Users/admin/capsule-helpers/capsule-ax-dump /Users/admin/peekaboo/bin/peekaboo",
+      "chmod +x /Users/admin/capsule-helpers/capsule-ax-dump /Users/admin/peekaboo/bin/peekaboo",
     ]
   }
 
