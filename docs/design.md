@@ -725,12 +725,12 @@ facet-shell (facet t-yv9m, 2026-12-15, runs 2-4) added three:
   last asserted step.
 - **A capsule-click pointer move never reached SwiftUI `.onHover`.** No
   run logged facet's `tree hover` line, with the panel passive or keyed, on
-  main or the branch. Those runs used the capsule-click that exits right
-  after posting. Whether the moves were the sender-exit drop traced below
-  (t-n52k) or never reach SwiftUI is not known: facet-edit's runs logged a
-  row hover through the same helper. Not re-measured with the fixed
-  helper. facet-shell previews through facet's keyboard cursor and only
-  says the hover.
+  main or the branch. Run 5 used the capsule-click that waits until the
+  window server has taken each event (t-n52k, below), every click of the
+  run arrived, and the move over the row still logged no hover — so it is
+  not the sender-exit drop. Unproven whether a person's pointer behaves
+  differently. facet-shell previews through facet's keyboard cursor and
+  only says the hover.
 - **peekaboo's drag ends before the app has handled it.** facet logged the
   release and its `rwdrag commit` seconds after the peekaboo process exited,
   and the prediction veil was up for only 2-3 s, less than one host-side
