@@ -265,15 +265,19 @@ drive() {
     fail "2a. no pets window at the panel grown by $PET_OUTSET (see $ART/windows-keyed.txt)"
   fi
   # Hand focus to TextEdit: facet leaves keyboard nav and goes inactive.
-  # Click blue-1, the right-hand tile: red-1's centre lies under the panel
-  # (and its pets window), so a click there keys the panel instead (measured
-  # 2026-12-15: `treeMouseDown: blank → performDrag`, `panelKey gained`).
+  # Click the right-hand tile of red-1 | blue-1 (which one it is follows the
+  # order facet adopted them in, and it changed between runs): the left
+  # tile's centre lies under the panel (and its pets window), so a click
+  # there lands on the tree — measured 2026-12-15: it keyed the panel
+  # (`treeMouseDown: blank → performDrag`, `panelKey gained`), and in step 6
+  # it hit green-1's row and switched to Beta (`focusWindow … green-1.txt`).
   ax_dump TextEdit te-before || { fail "AX dump of TextEdit failed"; return 1; }
   local rx ry rw rh bx by bw bh tex tey
   read -r rx ry rw rh <<<"$(te_window "$ART/te-before.txt" red-1)"
   read -r bx by bw bh <<<"$(te_window "$ART/te-before.txt" blue-1)"
   [ -n "$rh" ] && [ -n "$bh" ] || { failed_log; fail "no red-1 / blue-1 TextEdit window (see $ART/te-before.txt)"; return 1; }
-  tex=$((bx + bw / 2)) tey=$((by + bh / 2))
+  if [ "$bx" -ge "$rx" ]; then tex=$((bx + bw / 2)) tey=$((by + bh / 2))
+  else tex=$((rx + rw / 2)) tey=$((ry + rh / 2)); fi
   click "$tex" "$tey" left
   sleep 3
   app_log | grep 'panelKey ' | tail -1 | grep -q 'lost' \
@@ -338,7 +342,7 @@ drive() {
   fi
 
   # --- 4. DnD prediction over the tiles -------------------------------------------
-  # Move the pointer off the tree (onto blue-1).
+  # Move the pointer off the tree (onto the right-hand tile).
   click "$tex" "$tey" move
   sleep 2
   ax_dump TextEdit te-tiles || { fail "AX dump of TextEdit failed"; return 1; }
