@@ -1,0 +1,369 @@
+#!/usr/bin/env bash
+# capsule driver: facet — the tree panel's window shell and the overlays
+# around it.
+#
+# Sourced by verify.sh (helpers: vm, vmsh, pb, click, launch_and_wait,
+# ax_wait, ax_dump, assert_labels, snap_bonus, app_log, fail, say).
+#
+# facet t-yv9m moved the tree panel onto sill's window shell
+# (`makeWindowShell`, key gated by `keyMode`), the line pets, the hover
+# preview and the DnD prediction onto sill's `OverlayShell`, and the
+# "Desktop N" band from an AppKit NSView to SwiftUI. Each step exercises one
+# thing that move could break. The asserts read the guest's AX tree
+# (capsule-ax-dump lists every on-screen facet window with its frame, the
+# borderless click-through overlays included) and the FACET_DEBUG log, never
+# pixels:
+#
+#   1. the tree takes key on a summon               — ShellPanel.keyMode
+#   2. the pets window rides the panel, 24 pt larger, and stays after facet
+#      goes inactive                                — OverlayShell + ChildOverlayGlue
+#   3. the band, on a PASSIVE panel: a drag moves the panel on the first
+#      click, a double-click puts it back to [tree]; on a keyed panel a
+#      right-click opens the desktop menu, whose Search opens the field
+#                                                   — the band's hosting view
+#   4. pointing at a window row on the inactive workspace shows the preview
+#      overlay beside the panel                     — OverlayShell (hover preview)
+#   5. dragging a tiled TextEdit window shows the prediction overlay over the
+#      tiles, and it goes away on release           — OverlayShell (DnD veil)
+#   6. a row click focuses its window, also between two windows of one app
+#                                                   — the panel never holds key
+#                                                     or main while focusing
+#   7. every facet window on screen is listed in windows-*.txt (a 500x500
+#      window nobody could name was seen in t-2d89's run); said, not failed
+#
+# Steps 2-6 record a failure and go on, so one run measures every row (the
+# same driver measures main as the baseline). A step whose precondition is
+# missing (no panel frame, no row) stops the run.
+#
+# Nothing asserted follows a screenshot (the capture alert takes focus
+# 10-16 s later, docs/design.md "Keys into an app that takes key"); the one
+# screenshot is the last thing the driver does.
+
+PET_OUTSET=24
+# Fixture [tree] geometry, top-left origin — where the band's double-click
+# must put the panel back.
+TREE_X=40 TREE_Y=80 TREE_W=260 TREE_H=360
+
+# summon_tree — `--view tree` is fire-and-forget over the DNC; re-send it.
+summon_tree() {
+  for _ in $(seq 1 10); do
+    vm "$GUEST_APP/Contents/MacOS/facet" --view tree
+    ax_wait facet tree-ax 1 -i "Alpha" && return 0
+  done
+  return 1
+}
+
+# settle_lab — kill System Settings until it has stayed gone for 5 s (see
+# drivers/facet-edit.sh: it can come back after verify.sh's kill and take key).
+settle_lab() {
+  local quiet=0
+  for _ in $(seq 1 40); do
+    if vm pgrep -f "System Settings.app/Contents" >/dev/null 2>&1; then
+      vmsh 'pkill -f "System Settings.app/Contents" 2>/dev/null; true'
+      quiet=0
+    else
+      quiet=$((quiet + 1))
+      [ "$quiet" -ge 5 ] && return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+# take_key — re-send `--view tree` (idempotent; it re-keys the tree) until
+# the last `panelKey` line of the FACET_DEBUG log is `gained`.
+take_key() {
+  for _ in $(seq 1 5); do
+    vm "$GUEST_APP/Contents/MacOS/facet" --view tree >/dev/null 2>&1
+    sleep 1
+    app_log | grep 'panelKey ' | tail -1 | grep -q 'gained' && return 0
+  done
+  return 1
+}
+
+# keys <peekaboo type args> — peekaboo in this process, visual feedback off.
+keys() {
+  vm env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false "$PB" type "$@" \
+    >/dev/null 2>>"$ART/keys.err" || say "lab: peekaboo type $* failed (see $ART/keys.err)"
+}
+
+# seed_windows — three TextEdit windows, all adopted into Alpha (the active
+# workspace); the last one opened (green-1, focused) then moves to Beta, so
+# Alpha tiles red-1 | blue-1 and Beta holds one parked window to preview.
+seed_windows() {
+  vm mkdir -p /Users/admin/capsule-seed
+  local n
+  for n in red-1 blue-1 green-1; do
+    vmsh "printf '$n\n' > /Users/admin/capsule-seed/$n.txt"
+    vm open -a TextEdit "/Users/admin/capsule-seed/$n.txt"
+    sleep 3
+  done
+  vm "$GUEST_APP/Contents/MacOS/facet" window --move-to 2 >/dev/null 2>&1 || true
+  sleep 3
+}
+
+# windows_of <dump> — one "x y w h" line per top-level window of an AX dump.
+windows_of() {
+  perl -ne 'print "$1 $2 $3 $4\n" if /^AXWindow\S*.*at \(([-0-9]+),([-0-9]+)\) ([0-9]+)x([0-9]+)/' "$1"
+}
+
+# panel_of <dump> — "x y w h" of the top-level window whose subtree holds the
+# Alpha header (the tree panel). Empty when there is none.
+panel_of() {
+  perl -ne '
+    $cur = "$1 $2 $3 $4" if /^AXWindow\S*.*at \(([-0-9]+),([-0-9]+)\) ([0-9]+)x([0-9]+)/;
+    if (/(?i)alpha/ && defined $cur) { print "$cur\n"; exit }
+  ' "$1"
+}
+
+# has_window <dump> <x> <y> <w> <h> — a top-level window within 2 pt of it.
+has_window() {
+  local f="$1" x="$2" y="$3" w="$4" h="$5" a b c d
+  while read -r a b c d; do
+    [ $((a - x)) -ge -2 ] && [ $((a - x)) -le 2 ] && [ $((b - y)) -ge -2 ] && [ $((b - y)) -le 2 ] \
+      && [ $((c - w)) -ge -2 ] && [ $((c - w)) -le 2 ] && [ $((d - h)) -ge -2 ] && [ $((d - h)) -le 2 ] \
+      && return 0
+  done < <(windows_of "$f")
+  return 1
+}
+
+# others_of <dump> <panel x y w h> — the windows that are neither the panel
+# nor the pets window riding it.
+others_of() {
+  local f="$1" px="$2" py="$3" pw="$4" ph="$5" a b c d
+  local ex=$((px - PET_OUTSET)) ey=$((py - PET_OUTSET)) ew=$((pw + 2 * PET_OUTSET)) eh=$((ph + 2 * PET_OUTSET))
+  while read -r a b c d; do
+    [ "$a $b $c $d" = "$px $py $pw $ph" ] && continue
+    [ $((a - ex)) -ge -2 ] && [ $((a - ex)) -le 2 ] && [ $((b - ey)) -ge -2 ] && [ $((b - ey)) -le 2 ] \
+      && [ $((c - ew)) -ge -2 ] && [ $((c - ew)) -le 2 ] && continue
+    echo "$a $b $c $d"
+  done < <(windows_of "$f")
+}
+
+# inventory <dump> <name> — keep every top-level facet window line (role,
+# subrole, frame) in $ART/windows-<name>.txt, and say any 500x500 one.
+inventory() {
+  grep -E '^AXWindow' "$1" >"$ART/windows-$2.txt" 2>/dev/null || true
+  if grep -qE ' 500x500$' "$ART/windows-$2.txt"; then
+    say "7. ($2) a 500x500 facet window is on screen: $(grep -E ' 500x500$' "$ART/windows-$2.txt" | head -1)"
+  fi
+}
+
+# center_of <file> <perl-regex> — centre "x y" of the first AX line matching.
+center_of() {
+  perl -ne '
+    BEGIN { $re = shift @ARGV }
+    next unless /$re/;
+    if (/at \(([-0-9.]+),\s*([-0-9.]+)\)\s*([0-9.]+)x([0-9.]+)/) {
+      printf "%d %d\n", $1 + $3 / 2, $2 + $4 / 2; exit
+    }
+  ' "$2" "$1"
+}
+
+# te_window <dump> <name> — "x y w h" of TextEdit's window titled <name>.
+te_window() {
+  perl -ne '
+    BEGIN { $n = shift @ARGV }
+    print "$1 $2 $3 $4\n" if /^AXWindow\S*.*title="\Q$n\E[^"]*".*at \(([-0-9]+),([-0-9]+)\) ([0-9]+)x([0-9]+)/;
+  ' "$2" "$1" | head -1
+}
+
+# front_window_title — the title of TextEdit's frontmost window (AXWindows
+# lists front to back), or empty.
+front_window_title() {
+  ax_dump TextEdit "$1" || return 0
+  perl -ne 'if (/^AXWindow\S*.*title="([^"]*)"/) { print "$1\n"; exit }' "$ART/$1.txt"
+}
+
+front_app() {
+  vmsh 'lsappinfo info -only name "$(lsappinfo front)"' 2>/dev/null | sed -E 's/.*="?([^"]*)"?$/\1/'
+}
+
+failed_log() { app_log >"$ART/app.log"; }
+
+drive() {
+  launch_and_wait "/Contents/MacOS/facet" "facet server" || return 1
+  settle_lab || say "lab: System Settings kept coming back for 40 s — keys may miss facet"
+  sleep 3
+  if ax_dump facet launch; then inventory "$ART/launch.txt" launch; fi
+
+  seed_windows
+  summon_tree || {
+    failed_log
+    fail "tree never showed the fixture workspaces (see $ART/tree-ax.txt, $ART/app.log)"
+    return 1
+  }
+  say "tree open"
+
+  # --- 1. the tree takes key ------------------------------------------------
+  take_key || {
+    failed_log
+    fail "the tree never held key (see $ART/app.log: panelKey lines)"
+    return 1
+  }
+  say "1. the tree took key"
+  ax_dump facet keyed || { fail "AX dump of the keyed tree failed"; return 1; }
+  inventory "$ART/keyed.txt" keyed
+  local px py pw ph
+  read -r px py pw ph <<<"$(panel_of "$ART/keyed.txt")"
+  [ -n "$ph" ] || { failed_log; fail "no tree panel frame in the AX dump (see $ART/keyed.txt)"; return 1; }
+  say "   panel at ($px,$py) ${pw}x${ph}"
+
+  # --- 2. pets ride the panel and survive deactivation ----------------------
+  local ex=$((px - PET_OUTSET)) ey=$((py - PET_OUTSET))
+  local ew=$((pw + 2 * PET_OUTSET)) eh=$((ph + 2 * PET_OUTSET))
+  if has_window "$ART/keyed.txt" "$ex" "$ey" "$ew" "$eh"; then
+    say "2a. the pets window rides the keyed panel at ($ex,$ey) ${ew}x${eh}"
+  else
+    fail "2a. no pets window at the panel grown by $PET_OUTSET (see $ART/windows-keyed.txt)"
+  fi
+  # Hand focus to TextEdit: facet leaves keyboard nav and goes inactive.
+  ax_dump TextEdit te-before || { fail "AX dump of TextEdit failed"; return 1; }
+  local rx ry rw rh bx by bw bh
+  read -r rx ry rw rh <<<"$(te_window "$ART/te-before.txt" red-1)"
+  read -r bx by bw bh <<<"$(te_window "$ART/te-before.txt" blue-1)"
+  [ -n "$rh" ] && [ -n "$bh" ] || { failed_log; fail "no red-1 / blue-1 TextEdit window (see $ART/te-before.txt)"; return 1; }
+  click $((rx + rw / 2)) $((ry + rh / 2)) left
+  sleep 3
+  app_log | grep 'panelKey ' | tail -1 | grep -q 'lost' \
+    || say "lab?: the last panelKey line is not 'lost' after clicking TextEdit"
+  ax_dump facet passive || { fail "AX dump of the passive tree failed"; return 1; }
+  inventory "$ART/passive.txt" passive
+  if has_window "$ART/passive.txt" "$ex" "$ey" "$ew" "$eh"; then
+    say "2b. the pets window is still there with facet inactive"
+  else
+    fail "2b. the pets window went away when facet went inactive (see $ART/windows-passive.txt)"
+  fi
+
+  # --- 3. the band ------------------------------------------------------------
+  # 3a. drag the band of the PASSIVE panel: the first click must move it.
+  local cx=$((px + pw / 2)) cy=$((py + 21)) dx=120 dy=90
+  pb drag --from-coords "$cx,$cy" --to-coords "$((cx + dx)),$((cy + dy))" \
+          --duration 900 --steps 30 >"$ART/band-drag.out" 2>&1 \
+    || say "lab: peekaboo drag returned non-zero (see $ART/band-drag.out)"
+  sleep 2
+  ax_dump facet band-moved || { fail "AX dump after the band drag failed"; return 1; }
+  local mx my mw mh
+  read -r mx my mw mh <<<"$(panel_of "$ART/band-moved.txt")"
+  if [ -n "$mh" ] && [ $((mx - px - dx)) -ge -6 ] && [ $((mx - px - dx)) -le 6 ] \
+       && [ $((my - py - dy)) -ge -6 ] && [ $((my - py - dy)) -le 6 ]; then
+    say "3a. a band drag on the passive panel moved it to ($mx,$my)"
+  else
+    fail "3a. the band drag did not move the passive panel by ($dx,$dy): ($px,$py) → (${mx:-?},${my:-?}) (see $ART/band-moved.txt)"
+  fi
+  # 3b. double-click the band: back to the fixture's [tree] geometry.
+  [ -n "$mh" ] || { mx=$px; my=$py; mw=$pw; }
+  pb click --coords "$((mx + mw / 2)),$((my + 21))" --double >"$ART/band-dbl.out" 2>&1 \
+    || say "lab: peekaboo double-click returned non-zero (see $ART/band-dbl.out)"
+  sleep 2
+  ax_dump facet band-reset || { fail "AX dump after the band double-click failed"; return 1; }
+  if [ "$(panel_of "$ART/band-reset.txt")" = "$TREE_X $TREE_Y $TREE_W $TREE_H" ]; then
+    say "3b. a double-click on the band put the panel back at [tree] ($TREE_X,$TREE_Y) ${TREE_W}x${TREE_H}"
+  else
+    fail "3b. after the band double-click the panel is at $(panel_of "$ART/band-reset.txt"), not [tree] (see $ART/band-reset.txt)"
+  fi
+  read -r px py pw ph <<<"$(panel_of "$ART/band-reset.txt")"
+  [ -n "$ph" ] || { failed_log; fail "no tree panel frame after the band steps"; return 1; }
+  # 3c. right-click the band of the keyed tree: the desktop menu, Search.
+  if take_key; then
+    click $((px + pw / 2)) $((py + 21)) move
+    sleep 1
+    click $((px + pw / 2)) $((py + 21)) right
+    sleep 1
+    # The desktop menu's only entry is Search; keyboard selection starts on
+    # it, so Return picks it (the tree holds key, so the menu takes keys).
+    keys --return
+    if ax_wait facet search-open 5 'AXTextField'; then
+      say "3c. right-click on the band → desktop menu → Search opened the field"
+    else
+      fail "3c. the band's right-click menu did not open the search field (see $ART/search-open.txt)"
+    fi
+    keys --escape
+    sleep 1
+  else
+    fail "3c. the tree did not take key back for the band's right-click"
+  fi
+
+  # --- 4. hover preview of a parked window -------------------------------------
+  # Hand focus away again, so the pointer hovers a passive tree.
+  click $((rx + rw / 2)) $((ry + rh / 2)) left
+  sleep 2
+  ax_dump facet rows || { fail "AX dump of the tree rows failed"; return 1; }
+  local gx gy
+  read -r gx gy <<<"$(center_of "$ART/rows.txt" '(?i)green-1')"
+  if [ -z "$gy" ]; then
+    fail "4. no green-1 row in the tree (is it on Beta? see $ART/rows.txt, $ART/app.log)"
+  else
+    click "$gx" "$gy" move
+    sleep 3
+    ax_dump facet preview || { fail "AX dump during the hover failed"; return 1; }
+    inventory "$ART/preview.txt" preview
+    others_of "$ART/preview.txt" "$px" "$py" "$pw" "$ph" >"$ART/preview-others.txt"
+    if [ -s "$ART/preview-others.txt" ]; then
+      say "4. pointing at green-1 (Beta) showed an overlay: $(head -1 "$ART/preview-others.txt")"
+    else
+      fail "4. no preview overlay while pointing at green-1 (see $ART/windows-preview.txt; screen recording denied would also do this — check $ART/app.log)"
+    fi
+  fi
+
+  # --- 5. DnD prediction over the tiles -------------------------------------------
+  click $((rx + rw / 2)) $((ry + rh / 2)) move
+  sleep 2
+  ax_dump TextEdit te-tiles || { fail "AX dump of TextEdit failed"; return 1; }
+  read -r rx ry rw rh <<<"$(te_window "$ART/te-tiles.txt" red-1)"
+  read -r bx by bw bh <<<"$(te_window "$ART/te-tiles.txt" blue-1)"
+  local fx=$((rx + rw / 2)) fy=$((ry + 12)) tx=$((bx + bw / 2)) ty=$((by + bh / 2))
+  echo "red-1=($rx,$ry ${rw}x${rh}) blue-1=($bx,$by ${bw}x${bh}) drag ($fx,$fy) -> ($tx,$ty)" >"$ART/dnd-aim.txt"
+  # In the background, slowly, so the overlay can be read mid-drag.
+  vmsh "nohup env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false $PB drag \
+        --from-coords $fx,$fy --to-coords $tx,$ty --duration 7000 --steps 70 \
+        >/tmp/capsule-dnd.out 2>&1 </dev/null & echo started" >/dev/null
+  sleep 4
+  ax_dump facet dnd-mid || fail "AX dump mid-drag failed"
+  inventory "$ART/dnd-mid.txt" dnd-mid
+  others_of "$ART/dnd-mid.txt" "$px" "$py" "$pw" "$ph" >"$ART/dnd-mid-others.txt"
+  sleep 6
+  ax_dump facet dnd-after || fail "AX dump after the drop failed"
+  inventory "$ART/dnd-after.txt" dnd-after
+  others_of "$ART/dnd-after.txt" "$px" "$py" "$pw" "$ph" >"$ART/dnd-after-others.txt"
+  local wide
+  wide=$(awk '$3 >= 400' "$ART/dnd-mid-others.txt" | head -1)
+  if [ -n "$wide" ]; then
+    say "5a. mid-drag the prediction overlay covers the tiles: $wide"
+  else
+    fail "5a. no wide overlay mid-drag (see $ART/windows-dnd-mid.txt, $ART/dnd-aim.txt; app.log 'rwdrag')"
+  fi
+  if awk '$3 >= 400' "$ART/dnd-after-others.txt" | grep -q .; then
+    fail "5b. the prediction overlay is still up after the drop (see $ART/windows-dnd-after.txt)"
+  else
+    say "5b. the prediction overlay went away on release"
+  fi
+
+  # --- 6. a row click focuses its window ---------------------------------------
+  local row title
+  for row in red-1 blue-1; do
+    vm open -a Finder >/dev/null 2>&1 || true
+    sleep 2
+    ax_dump facet rows-$row || { fail "AX dump of the tree rows failed"; return 1; }
+    read -r gx gy <<<"$(center_of "$ART/rows-$row.txt" "(?i)$row")"
+    [ -n "$gy" ] || { fail "6. no $row row in the tree (see $ART/rows-$row.txt)"; continue; }
+    click "$gx" "$gy" left
+    sleep 3
+    title="$(front_window_title te-front-$row)"
+    if [ "$(front_app)" = "TextEdit" ] && [[ "$title" == "$row"* ]]; then
+      say "6. a click on the $row row focused TextEdit's $row window"
+    else
+      fail "6. a click on the $row row left front app '$(front_app)', TextEdit's front window '$title' (see $ART/te-front-$row.txt)"
+    fi
+  done
+
+  # --- 7. inventory at the end, then the screenshot ------------------------------
+  if ax_dump facet end; then inventory "$ART/end.txt" end; fi
+  app_log >"$ART/app.log"
+  vm "$GUEST_APP/Contents/MacOS/facet" --view tree >/dev/null 2>&1 || true
+  sleep 2
+  snap_bonus facet-shell
+
+  vm pkill -f "/Contents/MacOS/facet" >/dev/null 2>&1 || true
+  [ "${VERDICT:-0}" = 0 ]
+}
