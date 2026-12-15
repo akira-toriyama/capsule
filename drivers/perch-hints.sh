@@ -8,17 +8,46 @@
 #
 # perch's pills are pixels (no AX text of their own), but its core is
 # an AX READER, and `perch ax --dump` runs that reader standalone,
-# loading the config fresh per invocation. Four gates:
+# loading the config fresh per invocation. Five gates:
 #   1. daemon-proof — the server starts and logs "controller: started".
-#   2. reader-proof — `ax --dump` with Calculator frontmost lists its
-#      buttons through perch's own AXSource (labels "1"…"9"): the
+#   2. reader-proof — `ax --dump` with Calculator frontmost enumerates
+#      a keypad-sized set of Buttons through perch's own AXSource: the
 #      wrapper AX grant armed perch's walker.
-#   3. config-proof — sed [behavior].roles to ["Slider"] in the guest,
+#   3. overlay-proof — `overlay --activate` round-trips the DNC control
+#      channel: the log records N hint(s), and must NOT record a
+#      keytap-install failure (the tap is the TCC-gated part).
+#   4. config-proof — sed [behavior].roles to ["Slider"] in the guest,
 #      re-dump: "found 0 labelable" can only come from perch re-reading
 #      OUR file at OUR path (Calculator has no sliders).
-#   4. overlay-proof — `overlay --activate` round-trips the DNC control
-#      channel: the log records the receipt and N hint(s), and must NOT
-#      record a keytap-install failure (the tap is the TCC-gated part).
+#   5. hot-reload-proof — the RUNNING daemon follows both kinds of save
+#      (sill FileWatch, perch#211), once per save:
+#        a. atomic replace — gate 4's BSD `sed -i ""` writes a new file
+#           and renames it over config.toml (inode asserted changed);
+#           the daemon must log one "config: reloading (fs)", and
+#           `overlay --activate` must then find nothing to label;
+#        b. in-place write — `cp` over the file rewrites the SAME inode
+#           (asserted): roles back to ["Button"], a second reload, and
+#           `overlay --activate` labels Calculator again.
+#      The log must hold exactly two fs reloads. Gate 4 alone cannot
+#      tell a live reload from a fresh read: `ax --dump` is a new
+#      process that loads the file itself.
+
+# count_log <pattern> — how many app-log lines match (grep -c, 0 when
+# none). Refreshes $ART/app.log.
+count_log() {
+  app_log >"$ART/app.log"
+  grep -c -- "$1" "$ART/app.log" || true
+}
+
+# wait_count <pattern> <n> — poll the app log every second (10 tries)
+# until exactly <n> lines match. Returns 1 if it never gets there.
+wait_count() {
+  for _ in $(seq 1 10); do
+    sleep 1
+    [ "$(count_log "$1")" = "$2" ] && return 0
+  done
+  return 1
+}
 
 drive() {
   local perch="$GUEST_APP/Contents/MacOS/perch"
@@ -91,9 +120,21 @@ drive() {
   snap_bonus perch-hints
   vm "$perch" overlay --cancel >/dev/null 2>&1 || true
 
-  # Config-proof: Calculator has no sliders, so a zero-count dump after
-  # the flip can only mean perch re-read the edited fixture.
-  vmsh 'sed -i "" "s/^roles = \[\"Button\"\]/roles = [\"Slider\"]/" ~/.config/perch/config.toml'
+  # Config-proof + hot-reload leg a (atomic replace): Calculator has no
+  # sliders, so a zero-count dump after the flip can only mean perch read
+  # the edited fixture. BSD `sed -i ""` writes a temp file and renames it
+  # over config.toml; the inode check proves the leg is an atomic replace.
+  local cfg='~/.config/perch/config.toml' ino0 ino1 ino2 reloads
+  local reload_line='config: reloading (fs)'
+  local hint_line='activate: [0-9]* hint(s)'
+  local empty_line='activate: no labelable elements'
+  ino0="$(vmsh "stat -f %i $cfg")"
+  vmsh "sed -i '' 's/^roles = \[\"Button\"\]/roles = [\"Slider\"]/' $cfg"
+  ino1="$(vmsh "stat -f %i $cfg")"
+  [ "$ino1" != "$ino0" ] || {
+    fail "sed -i kept config.toml's inode ($ino0) — the atomic-replace leg proves nothing"
+    return 1
+  }
   vm "$perch" ax --dump >"$ART/ax-dump-slider.txt" 2>&1 || {
     fail "ax --dump failed after the roles flip (see $ART/ax-dump-slider.txt)"
     return 1
@@ -103,6 +144,58 @@ drive() {
     return 1
   }
   say "config-proof — roles flip zeroed the dump (perch re-reads the fixture)"
+
+  # The running daemon: one fs reload, then an activation that finds
+  # nothing to label — its own AXSource now walks for sliders.
+  wait_count "$reload_line" 1 || {
+    fail "the daemon did not reload once after the atomic replace (want 1 '$reload_line', got $(count_log "$reload_line"); see $ART/app.log)"
+    return 1
+  }
+  vm "$perch" overlay --activate || {
+    fail "overlay --activate refused after the atomic replace"
+    return 1
+  }
+  wait_count "$empty_line" 1 || {
+    fail "the daemon still labels Calculator after the atomic replace — the reload did not reach its AXSource (see $ART/app.log)"
+    return 1
+  }
+  say "hot-reload leg a — atomic replace (inode $ino0 -> $ino1): one reload, the daemon walks for sliders"
+
+  # Leg b: in-place write. `cp` opens the existing file with O_TRUNC and
+  # writes it from one process, as an editor's in-place save does. Not
+  # `cat >`: the shell truncates at the redirection before cat runs, and
+  # that gap can outlast the 150 ms debounce (halo, 2026-12-15: a reload
+  # of an EMPTY config.toml, then a second one).
+  vmsh "sed 's/^roles = .*/roles = [\"Button\"]/' $cfg >/tmp/perch-restore.toml && cp /tmp/perch-restore.toml $cfg"
+  ino2="$(vmsh "stat -f %i $cfg")"
+  [ "$ino2" = "$ino1" ] || {
+    fail "cp replaced config.toml (inode $ino1 -> $ino2) — the in-place leg proves nothing"
+    return 1
+  }
+  wait_count "$reload_line" 2 || {
+    fail "the daemon did not reload once after the in-place write (want 2 '$reload_line' in all, got $(count_log "$reload_line"); see $ART/app.log)"
+    return 1
+  }
+  vm "$perch" overlay --activate || {
+    fail "overlay --activate refused after the in-place write"
+    return 1
+  }
+  wait_count "$hint_line" 2 || {
+    fail "the daemon did not label Calculator again after the in-place write (see $ART/app.log)"
+    return 1
+  }
+  vm "$perch" overlay --cancel >/dev/null 2>&1 || true
+  say "hot-reload leg b — in-place write (inode $ino2 kept): one reload, Calculator labelled again"
+
+  # One reload per save: settle past the debounce, then two saves must
+  # still be exactly two reloads.
+  sleep 2
+  reloads="$(count_log "$reload_line")"
+  [ "$reloads" = 2 ] || {
+    fail "want 2 fs reloads (one per save), the log has $reloads (see $ART/app.log)"
+    return 1
+  }
+  say "hot-reload-proof — each save reloaded the running daemon exactly once"
 
   vm pkill -f "/Contents/MacOS/perch" >/dev/null 2>&1 || true
   vm pkill -x Calculator >/dev/null 2>&1 || true
