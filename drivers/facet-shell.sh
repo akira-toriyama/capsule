@@ -227,6 +227,13 @@ front_app() {
 
 failed_log() { app_log >"$ART/app.log"; }
 
+# last_nav_line — facet's latest key / keyboard-nav line. The tree is passive
+# when it is `exitActive` or `panelKey lost`: an act (R12's second click)
+# ends in `exitActive` and logs no `panelKey lost` (run 4, 2026-12-15: the
+# tree woke on the step-6 click after a "not passive" lab line).
+last_nav_line() { app_log | grep -E 'enterActive|exitActive|panelKey (gained|lost)' | tail -1; }
+tree_passive() { last_nav_line | grep -qE 'exitActive|panelKey lost'; }
+
 drive() {
   launch_and_wait "/Contents/MacOS/facet" "facet server" || return 1
   settle_lab || say "lab: System Settings kept coming back for 40 s — keys may miss facet"
@@ -349,26 +356,47 @@ drive() {
   read -r bx by bw bh <<<"$(te_window "$ART/te-tiles.txt" blue-1)"
   local fx=$((rx + rw / 2)) fy=$((ry + 12)) tx=$((bx + bw / 2)) ty=$((by + bh / 2))
   echo "red-1=($rx,$ry ${rw}x${rh}) blue-1=($bx,$by ${bw}x${bh}) drag ($fx,$fy) -> ($tx,$ty)" >"$ART/dnd-aim.txt"
-  # In the background, slowly, so the overlay can be read mid-drag.
-  local commits i
+  local commits i n f wide
   commits=$(app_log | grep -c 'rwdrag commit' || true)
+  # Sample facet's windows from inside the guest until facet logs the
+  # commit. facet takes the drag seconds after peekaboo posted it (run 3),
+  # and the veil comes only once the cursor is over the target tile, then
+  # stays until the release (run 4, 2026-12-15: `rwdrag grab` :19,
+  # `dndOverlay show` :25, release and commit :28). A host poll, one ssh
+  # round trip and one dump a turn, read three times in those nine seconds
+  # and missed it.
+  vmsh "rm -f /tmp/capsule-dnd-*; cat >/tmp/capsule-dnd-sampler.sh" <<SAMPLER
+end=\$((\$(date +%s) + 30)); i=0
+while [ \$(date +%s) -lt \$end ]; do
+  i=\$((i + 1))
+  { date -u +%T; $AXDUMP facet; } >/tmp/capsule-dnd-s\$i.txt 2>&1
+  [ \$(grep -c 'rwdrag commit' /tmp/capsule-app.log) -gt $commits ] && break
+  sleep 0.3
+done
+touch /tmp/capsule-dnd-done
+SAMPLER
+  vmsh "nohup sh /tmp/capsule-dnd-sampler.sh >/dev/null 2>&1 </dev/null & echo started" >/dev/null
+  # The drag itself in the background, slowly, so the overlay can be read
+  # mid-drag.
   vmsh "nohup env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false $PB drag \
         --from-coords $fx,$fy --to-coords $tx,$ty --duration 7000 --steps 70 \
         >/tmp/capsule-dnd.out 2>&1 </dev/null & echo started" >/dev/null
-  # Pace the reads by facet's own handling of the drag, not by the peekaboo
-  # process: facet takes the events seconds after peekaboo has posted them
-  # and exited (run 3, 2026-12-15: `rwdrag grab` 09:06:27, `dndOverlay show`
-  # :36, the release :41, `rwdrag commit` :42 — the poll that stopped with
-  # the peekaboo process ended before the overlay came, and the "after" read
-  # came before the commit). So poll for the overlay until facet logs the
-  # commit, then read "after the drop" once it has.
-  for i in $(seq 1 30); do
+  for i in $(seq 1 40); do
     sleep 1
-    if ax_dump facet dnd-mid; then
-      others_of "$ART/dnd-mid.txt" "$px" "$py" "$pw" "$ph" >"$ART/dnd-mid-others.txt"
-      awk '$3 >= 400' "$ART/dnd-mid-others.txt" | grep -q . && break
-    fi
-    [ "$(app_log | grep -c 'rwdrag commit' || true)" -gt "$commits" ] && break
+    vmsh 'test -e /tmp/capsule-dnd-done' && break
+  done
+  mkdir -p "$ART/dnd-samples"
+  vmsh 'cd /tmp && tar cf - capsule-dnd-s*.txt' | tar xf - -C "$ART/dnd-samples" 2>/dev/null || true
+  : >"$ART/dnd-samples.txt"
+  rm -f "$ART/dnd-mid.txt"
+  for n in $(seq 1 200); do
+    f="$ART/dnd-samples/capsule-dnd-s$n.txt"
+    [ -f "$f" ] || break
+    others_of "$f" "$px" "$py" "$pw" "$ph" >"$ART/dnd-mid-others.txt"
+    echo "s$n $(head -1 "$f"): $(tr '\n' ';' <"$ART/dnd-mid-others.txt")" >>"$ART/dnd-samples.txt"
+    cp "$f" "$ART/dnd-mid.txt"
+    wide=$(awk '$3 >= 400' "$ART/dnd-mid-others.txt" | head -1)
+    [ -n "$wide" ] && break
   done
   [ -s "$ART/dnd-mid.txt" ] || fail "AX dump mid-drag failed"
   inventory "$ART/dnd-mid.txt" dnd-mid
@@ -382,12 +410,11 @@ drive() {
   ax_dump facet dnd-after || fail "AX dump after the drop failed"
   inventory "$ART/dnd-after.txt" dnd-after
   others_of "$ART/dnd-after.txt" "$px" "$py" "$pw" "$ph" >"$ART/dnd-after-others.txt"
-  local wide
-  wide=$(awk '$3 >= 400' "$ART/dnd-mid-others.txt" | head -1)
+  wide=$(awk '$3 >= 400' "$ART/dnd-mid-others.txt" 2>/dev/null | head -1)
   if [ -n "$wide" ]; then
     say "4a. mid-drag the prediction overlay covers the tiles: $wide"
   else
-    fail "4a. no wide overlay mid-drag (see $ART/windows-dnd-mid.txt, $ART/dnd-aim.txt; app.log 'rwdrag')"
+    fail "4a. no wide overlay mid-drag in $(wc -l <"$ART/dnd-samples.txt" | tr -d ' ') samples (see $ART/dnd-samples.txt, $ART/dnd-aim.txt; app.log 'rwdrag')"
   fi
   if awk '$3 >= 400' "$ART/dnd-after-others.txt" | grep -q .; then
     fail "4b. the prediction overlay is still up after the drop (see $ART/windows-dnd-after.txt)"
@@ -408,8 +435,7 @@ drive() {
   local row title gx gy order wakes
   title="$(front_window_title te-front-start)"
   if [[ "$title" == red-1* ]]; then order="blue-1 red-1"; else order="red-1 blue-1"; fi
-  app_log | grep 'panelKey ' | tail -1 | grep -q 'lost' \
-    || say "lab?: the tree is not passive before step 5 (last panelKey line: $(app_log | grep 'panelKey ' | tail -1))"
+  tree_passive || say "lab?: the tree is not passive before step 5 (last nav line: $(last_nav_line))"
   for row in $order; do
     ax_dump facet rows-$row || { failed_log; fail "AX dump of the tree rows failed"; return 1; }
     read -r gx gy <<<"$(center_of "$ART/rows-$row.txt" "(?i)$row")"
@@ -443,8 +469,7 @@ drive() {
   # source is the cursor: one click on green-1's row of the passive tree
   # wakes it and parks the cursor there (R12, see step 5), and the cursor on
   # a window of the inactive workspace previews it.
-  app_log | grep 'panelKey ' | tail -1 | grep -q 'lost' \
-    || say "lab?: the tree is not passive before step 6 (last panelKey line: $(app_log | grep 'panelKey ' | tail -1))"
+  tree_passive || say "lab?: the tree is not passive before step 6 (last nav line: $(last_nav_line))"
   ax_dump facet rows || { failed_log; fail "AX dump of the tree rows failed"; return 1; }
   read -r gx gy <<<"$(center_of "$ART/rows.txt" '(?i)green-1')"
   if [ -z "$gy" ]; then
