@@ -846,7 +846,8 @@ named the launcher.
 - Unexplained: in the first probe clone the frontmost app was
   `com.apple.AccessibilityUIServer` from 18 s after ssh to the end, the
   kill included; in the second it was none, then System Settings, then
-  Finder.
+  Finder. It was also frontmost at the lab check in 3 of the 12 sweep
+  runs below, all of which passed.
 
 The same fresh clones start an app slowly, and the drivers used to wait
 for it with a count of retries:
@@ -872,6 +873,26 @@ for it with a count of retries:
   died on the fixture copy with `scp: Connection closed` (exit 255) while
   another session's VM ran (t-hx78; cause not measured). `vmput` and
   `vmget` retry an exit 255 up to three times and say each retry.
+
+**Sweep on the tidied image** (2026-12-15, capsule 4e48303 and, for
+facet-shell, 21d648d; one VM at a time; host load average 16-38 before
+each run). Every run's `lab bare` line came 28-50 s after ssh with
+nothing reopened but Finder, no System Settings process ran before or
+after any drive, the ready lines came 4-8 s after launch (the 6-49 s
+first execs above did not recur; why they were slow is still not
+measured), and no scp was retried. The frontmost app at the lab check
+was Finder in 9 runs and `com.apple.AccessibilityUIServer` in 3 (chord,
+perch, facet-isolate), all of which passed.
+
+| profile | app commit | verdict |
+|---|---|---|
+| chord | chord 1d82c09 | PASS |
+| halo | halo adf6091 | PASS |
+| perch | perch e0b575a | PASS |
+| wand | wand b25267d | PASS |
+| sill-prism | sill e55a974 | PASS |
+| facet, facet-grid, facet-rail, facet-isolate, facet-degrade, facet-edit | facet 075793b | PASS each |
+| facet-shell | facet 075793b | FAIL at 4b only: the DnD prediction veil stays after the drop, facet main's bug that facet t-yv9m fixes (its run 4 on main failed the same step alone) |
 
 ### Still unproven
 
