@@ -87,50 +87,60 @@ keys() {
     >/dev/null 2>>"$ART/keys.err" || say "lab: peekaboo type $* failed (see $ART/keys.err)"
 }
 
-# tiled_on_alpha — how many windows facet last tiled on workspace 1 (its
-# FACET_DEBUG `native: tile WS 1 frames=N` line), or empty.
-tiled_on_alpha() {
-  app_log | sed -nE 's/.*native: tile WS 1 frames=([0-9]+).*/\1/p' | tail -1
+# tiled_on <ws> — how many windows facet last tiled on workspace <ws> (its
+# FACET_DEBUG `native: tile WS <ws> frames=N` line), or empty.
+tiled_on() {
+  app_log | sed -nE "s/.*native: tile WS $1 frames=([0-9]+).*/\\1/p" | tail -1
 }
 
-# wait_tiled <n> — poll until facet last tiled <n> windows on workspace 1.
+# wait_tiled <ws> <n> — poll until facet last tiled <n> windows on <ws>.
 wait_tiled() {
   for _ in $(seq 1 20); do
-    [ "$(tiled_on_alpha)" = "$1" ] && return 0
+    [ "$(tiled_on "$1")" = "$2" ] && return 0
     sleep 1
   done
   return 1
 }
 
-# seed_windows — three TextEdit windows, all adopted into Alpha (the active
-# workspace); green-1 then moves to Beta, so Alpha tiles red-1 | blue-1 and
-# Beta holds one parked window to preview.
+# focus_ws <n> — `workspace --focus <n>`, then wait for facet's
+# `native: switchWorkspace … -> …` line.
+focus_ws() {
+  local before
+  before=$(app_log | grep -c 'native: switchWorkspace ' || true)
+  vm "$GUEST_APP/Contents/MacOS/facet" workspace --focus "$1" >/dev/null 2>&1 || true
+  for _ in $(seq 1 10); do
+    [ "$(app_log | grep -c 'native: switchWorkspace ' || true)" -gt "$before" ] && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# seed_windows — red-1 and blue-1 open on Alpha (the active workspace) and
+# tile side by side; green-1 opens while Beta is active, so it is adopted
+# there and is parked once Alpha is back: Beta holds one window to preview.
 #
-# TextEdit's first launch in a fresh clone can show all three windows at
-# once, ~10 s after the first `open`; a move sent before facet adopts them
-# finds no focused window and is dropped (measured 2026-12-15: `error:
-# window --move-to 2: no focused window`, green-1 stayed on Alpha). So wait
-# for the three tiles, bring green-1 to the front, move it, and wait for
-# Alpha to tile two. A move is re-sent only after it logged that error: a
-# move that went through would take the next focused window with it.
+# Not `window --move-to 2`: it moves the window facet reads as focused, and
+# three runs on 2026-12-15 lost it — once `error: window --move-to 2: no
+# focused window` (TextEdit's first launch showed its windows only after the
+# move), twice dropped without a word (no `native: moveWindow` line, also
+# after clicking green-1 first), so green-1 stayed on Alpha.
 seed_windows() {
   vm mkdir -p /Users/admin/capsule-seed
-  local n errs
+  local n
   for n in red-1 blue-1 green-1; do
     vmsh "printf '$n\n' > /Users/admin/capsule-seed/$n.txt"
+  done
+  for n in red-1 blue-1; do
     vm open -a TextEdit "/Users/admin/capsule-seed/$n.txt"
     sleep 3
   done
-  wait_tiled 3 || say "lab: facet never tiled the three TextEdit windows on Alpha (last count: $(tiled_on_alpha))"
-  for _ in 1 2 3; do
-    errs=$(app_log | grep -c 'error: window --move-to' || true)
-    vm open -a TextEdit /Users/admin/capsule-seed/green-1.txt
-    sleep 2
-    vm "$GUEST_APP/Contents/MacOS/facet" window --move-to 2 >/dev/null 2>&1 || true
-    wait_tiled 2 && return 0
-    [ "$(app_log | grep -c 'error: window --move-to' || true)" -gt "$errs" ] || break
-  done
-  say "lab: green-1 did not leave Alpha (last tile count: $(tiled_on_alpha)) — step 4 has no parked window"
+  wait_tiled 1 2 || say "lab: facet never tiled red-1 | blue-1 on Alpha (last count: $(tiled_on 1))"
+  focus_ws 2 || say "lab: no switch to Beta logged"
+  vm open -a TextEdit /Users/admin/capsule-seed/green-1.txt
+  wait_tiled 2 1 || say "lab: facet never tiled green-1 on Beta (last count: $(tiled_on 2))"
+  focus_ws 1 || say "lab: no switch back to Alpha logged"
+  wait_tiled 1 2 || say "lab: Alpha does not tile two windows after the seed (last count: $(tiled_on 1))"
+  sleep 2
 }
 
 # windows_of <dump> — one "x y w h" line per top-level window of an AX dump.
@@ -261,7 +271,7 @@ drive() {
   click "$tex" "$tey" left
   sleep 3
   app_log | grep 'panelKey ' | tail -1 | grep -q 'lost' \
-    || say "lab?: the last panelKey line is not 'lost' after clicking TextEdit"
+    || say "lab?: the last panelKey line is not 'lost' after clicking TextEdit (front app: $(front_app))"
   ax_dump facet passive || { fail "AX dump of the passive tree failed"; return 1; }
   inventory "$ART/passive.txt" passive
   if has_window "$ART/passive.txt" "$ex" "$ey" "$ew" "$eh"; then
