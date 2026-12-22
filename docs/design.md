@@ -1018,6 +1018,9 @@ chosen number of milliseconds after a mark.
   busy Mac a config save overtook the release of the stroke before it: wand
   logged `config swapped mid-stroke` and fired nothing. The driver waits for
   the `recognised` line of each stroke before it saves the next config.
+  With the host at a load average of 50, macOS disabled wand's event tap in
+  the middle of a stroke, and wand dropped it (`stroke aborted by
+  tap-disable`). The driver draws that stroke again.
 - **The first drag session of a process is slow to appear.** The dragged row
   and the drop line were on screen 1.0 s after the pointer had stopped in the
   driver's DnD sort. In a clone where the pointer had rested on the row first

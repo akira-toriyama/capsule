@@ -30,15 +30,20 @@ SHAKY="400,300 414,350 394,400 460,410 520,392"
 
 EXPECTED="" STROKES=0
 
-# recognised <pattern|-> — note which rule the stroke just drawn has to fire
-# (- for none), and wait until wand has read the stroke to its end. A config
-# save that reaches wand before the release does cancels the stroke.
+# recognised <pattern|-> — wait until wand has read the stroke just drawn to
+# its end, and note which rule it has to fire (- for none). A config save that
+# reaches wand before the release does cancels the stroke. Exit 1 when wand
+# read no end: a starved guest makes macOS disable wand's event tap, and wand
+# then drops the stroke.
 recognised() {
+  local end
   STROKES=$((STROKES + 1))
+  end="$(vmsh "for i in \$(seq 100); do
+                 grep -E 'controller: recognised|stroke aborted by tap-disable' /tmp/capsule-app.log >/tmp/strokes
+                 [ \$(grep -c . /tmp/strokes) -ge $STROKES ] && exec tail -1 /tmp/strokes; sleep 0.1
+               done; exit 1")" || { fail "wand did not recognise stroke $STROKES within 10 s of its release"; return 1; }
+  case "$end" in *aborted*) say "lab: macOS disabled wand's event tap during stroke $STROKES"; return 1 ;; esac
   [ "$1" = - ] || EXPECTED+="$1 com.apple.TextEdit"$'\n'
-  vmsh "for i in \$(seq 100); do
-          [ \$(grep -c 'controller: recognised' /tmp/capsule-app.log) -ge $STROKES ] && exit 0; sleep 0.1
-        done; exit 1" || fail "wand did not recognise stroke $STROKES within 10 s of its release"
 }
 
 # look <name> <tables> <stroke> <pattern|-> <hold-seconds> <mark>+<ms>… — save
@@ -46,18 +51,18 @@ recognised() {
 #
 # wand can stand still for half a second in the middle of a stroke, and a film
 # of that shows another moment than its names say. So a hold whose picture is
-# older than the hold itself is taken again.
+# older than the hold itself is taken again, as is a stroke that wand dropped.
 look() {
   local name="$1" tables="$2" stroke="$3" pattern="$4" hold="$5" take; shift 5
   { cat "$FIXTURE"; printf '\n%s\n' "$tables"; } | reconfig 'controller: reload \(' || return 1
   for take in 1 2 3; do
     film "$name" "$REGION" "\"\$CLICK\" drag right $stroke hold=$hold" "$@" || return 1
-    recognised "$pattern" || return 1
+    recognised "$pattern" || continue
     sed -nE 's/.*-hold([0-9]+)\.png .* drawn ([0-9]+) ms .*/\1 \2/p' "$ART/$name.film" \
       | awk '$2 > $1 { late = 1 } END { exit late }' && return 0
     say "$name: take $take stood still"
   done
-  fail "$name: the overlay stood still in every take (see $ART/$name.film)"
+  fail "$name: no usable take out of three (see $ART/$name.film, $ART/app.log)"
 }
 
 drive() {
@@ -72,7 +77,7 @@ drive() {
   # The first stroke of a process takes over half a second to draw its cards,
   # and until then the trail stands still. So nobody films it.
   vm "$CLICK" drag right $DOWN hold=1.5 >/dev/null || { fail "capsule-click drag failed"; return 1; }
-  recognised D || return 1
+  recognised D
 
   # --- the overlay on its defaults ------------------------------------------
   # Down shows the firing card and the two direction cards. Down-right is held

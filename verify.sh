@@ -560,11 +560,13 @@ answer_capture_alert() {
 # lines `<epoch seconds> <mark>` on the snippet's stdout: "$CLICK" drag prints
 # down, turn, hold and up, and `mark <name>` prints any other. A later
 # animation of the same film therefore needs a mark of its own name.
+# A film ends after its last pick. The limit of 60 s is for a starved guest: 15 s
+# were once too short for a single stroke.
 film() {
   local name="$1" region="$2" snippet="$3"; shift 3
   vmsh "mkdir -p /tmp/film; cd /tmp/film; : >$name.marks; CLICK=$(q "$CLICK")
         mark() { perl -MTime::HiRes=time -e 'printf \"%.3f %s\\n\", time, shift' \"\$1\"; }
-        $(q "$WATCH") film 15 $region $name $name.marks $* >$name.log 2>&1 & w=\$!
+        $(q "$WATCH") film 60 $region $name $name.marks $* >$name.log 2>&1 & w=\$!
         while kill -0 \$w 2>/dev/null && ! grep -q ready $name.log; do sleep 0.05; done
         { $snippet
         } >>$name.marks 2>$name.err
