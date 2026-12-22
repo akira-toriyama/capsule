@@ -274,11 +274,15 @@ KEY="$HOME/.tart/capsule-ssh/id_ed25519"
   exit 3; }
 SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
           -o LogLevel=ERROR -o ConnectTimeout=5
-          -o ServerAliveInterval=10 -o ServerAliveCountMax=6)
+          -o ServerAliveInterval=40 -o ServerAliveCountMax=1)
 # ConnectTimeout covers only the start of a connection. Without the
 # ServerAlive pair, an ssh whose connection had died in the guest hung for
-# 9 minutes (t-shsj); with it, ssh gives up after about a minute without an
-# answer. The minute is for a loaded host, where the whole guest stalls.
+# 9 minutes (t-shsj); with it, ssh gives up after about a minute of silence.
+# The minute is for a loaded host, where the whole guest stalls. It comes
+# from the interval, not from interval x count: the host's TCP drops the
+# connection 18 s after the first keepalive that nothing acknowledges. With
+# pf dropping every packet in the guest, interval 10 and count 6 ended after
+# 28 s, and interval 40 outlived 45 s of silence (2026-12-22).
 
 # The loop exits once an ssh command has run in the guest, and the
 # post-loop guard checks that same fact (t-gsen). An open port 22 was
