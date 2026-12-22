@@ -9,6 +9,10 @@
 #                           post-mortem SSH instead of deleting it
 #          CAPSULE_NO_BUILD=1  reuse the last host build (fast iteration
 #                           on a driver; skips the build)
+#          CAPSULE_SLOT_WAIT=<seconds>  how long to wait for a VM slot
+#                           (default 1200; 0 gives up at the first refusal).
+#                           macOS runs two macOS VMs at a time, whoever
+#                           started them; the loop waits while both are taken
 #
 # Shape (each stage's WHY is in docs/design.md):
 #   1. profile   — per-app variable surface, parsed on the host
@@ -32,7 +36,8 @@
 #   6. verdict    — artifacts/<name>/ holds every capture; the clone is
 #      destroyed either way
 #
-# Exit: 0 pass · 1 assertion failed · 2 usage · 3 missing prerequisite.
+# Exit: 0 pass · 1 assertion failed · 2 usage · 3 missing prerequisite,
+# or no VM slot within CAPSULE_SLOT_WAIT.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -41,6 +46,9 @@ PROFILE="${2:-}"
 [ -n "$BASE" ] && [ -n "$PROFILE" ] || {
   echo "usage: verify.sh <base-image> <profile.toml>" >&2; exit 2; }
 [ -f "$PROFILE" ] || { echo "verify: no such profile: $PROFILE" >&2; exit 2; }
+SLOT_WAIT="${CAPSULE_SLOT_WAIT:-1200}"
+[[ "$SLOT_WAIT" =~ ^(0|[1-9][0-9]*)$ ]] || {
+  echo "verify: CAPSULE_SLOT_WAIT is a number of seconds, not '$SLOT_WAIT'" >&2; exit 2; }
 
 # A clone/pull must never auto-prune the OCI cache and evict other VMs.
 export TART_NO_AUTO_PRUNE=1
@@ -222,8 +230,41 @@ trap cleanup EXIT
 # itself and every click coordinate silently shifts (2026-08-03).
 tart set "$VM" --display 1024x768 --no-display-refit
 
-tart run "$VM" --no-graphics --dir="capsule:$STAGE:ro" >"$RUNLOG" 2>&1 &
-TART_PID=$!
+start_vm() {
+  tart run "$VM" --no-graphics --dir="capsule:$STAGE:ro" >"$RUNLOG" 2>&1 &
+  TART_PID=$!
+  RUN_T0=$SECONDS
+}
+
+# tart_run_ended — `tart run` exited before the clone answered. With both
+# VM slots taken, wait and start it again; any other reason ends the run.
+# The refused start is the only check that cannot race: a `tart list`
+# before the start missed a slot that another session took during the
+# build (t-e794). The message is tart's (2.30.6), and it names only the
+# VMs that tart runs.
+SLOT_T0=""
+tart_run_ended() {
+  local holders left
+  TART_PID=""   # it has exited; cleanup must not signal its old pid
+  grep -q 'The number of VMs exceeds the system limit' "$RUNLOG" || {
+    echo "verify: tart run died — the end of $RUNLOG:" >&2
+    tail -n 5 "$RUNLOG" | sed 's/^/        /' >&2
+    exit 1; }
+  holders="$(sed -n 's/.*(other running VMs: \(.*\)).*/\1/p' "$RUNLOG")"
+  [ -n "$holders" ] || holders="VMs that tart does not list"
+  [ -n "$SLOT_T0" ] || {
+    SLOT_T0=$SECONDS
+    say "no free VM slot, taken by: $holders — waiting up to $SLOT_WAIT s (CAPSULE_SLOT_WAIT)"; }
+  left=$((SLOT_WAIT - (SECONDS - SLOT_T0)))
+  [ "$left" -gt 0 ] || {
+    echo "verify: no free VM slot within $SLOT_WAIT s (CAPSULE_SLOT_WAIT), taken by: $holders" >&2
+    CAPSULE_KEEP=""   # a clone that never booted holds nothing to look at
+    exit 3; }
+  sleep $((left < 15 ? left : 15))
+  start_vm
+}
+
+start_vm
 
 KEY="$HOME/.tart/capsule-ssh/id_ed25519"
 [ -f "$KEY" ] || {
@@ -232,7 +273,16 @@ KEY="$HOME/.tart/capsule-ssh/id_ed25519"
   echo "        machine's ~/.tart/capsule-ssh/ here (docs/design.md §Bootstrapping)" >&2
   exit 3; }
 SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
-          -o LogLevel=ERROR -o ConnectTimeout=5)
+          -o LogLevel=ERROR -o ConnectTimeout=5
+          -o ServerAliveInterval=40 -o ServerAliveCountMax=1)
+# ConnectTimeout covers only the start of a connection. Without the
+# ServerAlive pair, an ssh whose connection had died in the guest hung for
+# 9 minutes (t-shsj); with it, ssh gives up after about a minute of silence.
+# The minute is for a loaded host, where the whole guest stalls. It comes
+# from the interval, not from interval x count: the host's TCP drops the
+# connection 18 s after the first keepalive that nothing acknowledges. With
+# pf dropping every packet in the guest, interval 10 and count 6 ended after
+# 28 s, and interval 40 outlived 45 s of silence (2026-12-22).
 
 # The loop exits once an ssh command has run in the guest, and the
 # post-loop guard checks that same fact (t-gsen). An open port 22 was
@@ -241,10 +291,13 @@ SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
 # t-0kj4). Each failed probe's error goes to ssh-wait.log; a refused
 # key ends the wait at once, since no retry changes it.
 IP="" SSH_UP="" SSH_ERR=""
-for _ in $(seq 1 60); do
-  kill -0 "$TART_PID" 2>/dev/null || { echo "verify: tart run died — $RUNLOG" >&2; exit 1; }
+TRIES=0
+while [ "$TRIES" -lt 60 ]; do
+  kill -0 "$TART_PID" 2>/dev/null || { tart_run_ended; TRIES=0; }
+  TRIES=$((TRIES + 1))
   IP="$(tart ip "$VM" 2>/dev/null || true)"
   if [ -n "$IP" ]; then
+    [ -z "$SLOT_T0" ] || { say "got a VM slot after $((RUN_T0 - SLOT_T0)) s"; SLOT_T0=""; }
     SSH_ERR="$(ssh -n -o BatchMode=yes "${SSH_OPTS[@]}" "admin@$IP" true 2>&1)" \
       && { SSH_UP=1; break; }
     printf '%s %s\n' "$(date +%T)" "${SSH_ERR:-ssh failed with no message}" >>"$ART/ssh-wait.log"
@@ -265,8 +318,28 @@ AXDUMP="/Users/admin/capsule-helpers/capsule-ax-dump"
 q() { local a out=""; for a in "$@"; do out+="$(printf '%q' "$a") "; done; printf '%s' "$out"; }
 # vm  — run an argv in the guest with host-side quoting preserved.
 # vmsh — run a raw shell snippet in the guest (pipelines, redirection).
-vm()   { ssh "${SSH_OPTS[@]}" "admin@$IP" "$(q "$@")"; }
-vmsh() { ssh "${SSH_OPTS[@]}" "admin@$IP" "$1"; }
+vm()   { guest_ssh "$(q "$@")"; }
+vmsh() { guest_ssh "$1"; }
+# Exit 255 means that ssh itself failed, so it is said and counted: a driver
+# only sees a step that failed, and would report it as the app's. The command
+# is never sent again, because the guest may have run it already. fd 3 is the
+# loop's stderr, since most callers silence or capture their own; the count
+# is a file, since many callers are subshells.
+# The `exit $?` keeps the guest's shell as the command's parent. Without it
+# the shell execs the command, and ssh answers 255 for one that a signal
+# killed too: a crashed app would read as a dropped connection.
+exec 3>&2
+SSH_DROPS="$ART/ssh-drops.log"
+guest_ssh() {
+  local rc=0 cmd
+  ssh "${SSH_OPTS[@]}" "admin@$IP" "$1"$'\nexit $?' || rc=$?
+  if [ "$rc" = 255 ]; then
+    cmd="${1//$'\n'/ }"
+    printf '%s %s\n' "$(date +%T)" "$cmd" >>"$SSH_DROPS"
+    say "lab: ssh to the clone dropped (exit 255): ${cmd:0:100}" >&3
+  fi
+  return "$rc"
+}
 # A copy is retried when scp itself failed (exit 255): two of four perch
 # runs died on the fixture copy with "scp: Connection closed" while
 # another session's VM was up (t-hx78; cause unmeasured). Copying the
@@ -527,5 +600,7 @@ if [ "$VERDICT" = "0" ]; then
   say "PASS — $NAME verified in a fresh clone (artifacts: $ART/)"
 else
   say "FAIL — $NAME (artifacts: $ART/)" >&2
+  [ ! -s "$SSH_DROPS" ] \
+    || say "lab: ssh to the clone dropped $(grep -c . "$SSH_DROPS") time(s) in this run ($SSH_DROPS) — suspect the clone before $NAME" >&2
 fi
 exit "$VERDICT"
