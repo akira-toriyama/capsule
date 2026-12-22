@@ -25,14 +25,10 @@
 
 GLANCE_PROC="/Contents/MacOS/glance"
 
-# glance_gone — wait up to 10 s for the process to end. The guest answers
-# "gone" itself, so an ssh that failed is not read as an exit.
-glance_gone() {
-  for _ in $(seq 1 10); do
-    [ "$(vmsh "pgrep -f '[/]Contents/MacOS/glance' >/dev/null || echo gone" 2>/dev/null)" = gone ] && return 0
-    sleep 1
-  done
-  return 1
+# glance_state — "running" or "gone". The guest says which, so an ssh that
+# failed (empty) is not read as an exit.
+glance_state() {
+  vmsh "pgrep -f '[/]Contents/MacOS/glance' >/dev/null && echo running || echo gone" 2>/dev/null || true
 }
 
 # show <artifact-name> <label-to-poll-for> <flag…> — launch glance with the
@@ -54,15 +50,21 @@ show() {
 }
 
 # dismiss <artifact-name> — click Calculator, on the padding at the middle
-# of its left edge, and wait for glance's process to end. Calculator and
-# not the desktop: it keeps the front for the next launch.
+# of its left edge, and wait up to 10 s for glance's process, which must
+# have lived until then, to end. Calculator and not the desktop: it keeps
+# the front for the next launch.
 dismiss() {
   local x y h
   ax_dump Calculator calc-ax || { fail "$1: no AX dump of Calculator (see $ART/calc-ax.err)"; return 1; }
   read -r x y h < <(sed -nE 's/^AXWindow.* at \(([0-9]+),([0-9]+)\) [0-9]+x([0-9]+)$/\1 \2 \3/p' "$ART/calc-ax.txt") \
     || { fail "$1: no Calculator window to click (see $ART/calc-ax.txt)"; return 1; }
+  [ "$(glance_state)" = running ] || { fail "$1: glance ended before the click"; return 1; }
   click $((x + 4)) $((y + h / 2)) left || { fail "$1: capsule-click failed"; return 1; }
-  glance_gone || {
+  for _ in $(seq 1 10); do
+    [ "$(glance_state)" = gone ] && break
+    sleep 1
+  done
+  [ "$(glance_state)" = gone ] || {
     app_log >"$ART/$1.log"
     fail "$1: glance still runs 10 s after a click on Calculator at $((x + 4)),$((y + h / 2)) (see $ART/$1.log)"
     return 1
@@ -92,7 +94,6 @@ drive() {
     return 1
   fi
   say "titled panel — window title, rendered fixture, Calculator still in front"
-  snap_bonus glance-titled
   dismiss titled-ax || return 1
   say "titled panel — a click on Calculator ended the process"
 
@@ -105,10 +106,18 @@ drive() {
     return 1
   fi
   say "HUD panel — no title, the fixture as it is, Calculator still in front"
-  snap_bonus glance-hud
   dismiss hud-ax || return 1
   say "HUD panel — a click on Calculator ended the process"
 
+  # The picture comes after the last gate: a capture raises an alert that
+  # takes the front from Calculator seconds later (docs/design.md §Keys
+  # into an app that takes key). Two processes, so one picture has both.
+  launch_and_wait "$GLANCE_PROC" "glance (picture, titled)" "panel presented" \
+    --title "capsule glance" --markdown --at 580 640 || return 1
+  launch_and_wait "$GLANCE_PROC" "glance (picture, HUD)" "panel presented" \
+    --hud --at 580 340 || return 1
+  snap_bonus glance-panels
+  vm pkill -f "$GLANCE_PROC" >/dev/null 2>&1 || true
   vm pkill -x Calculator >/dev/null 2>&1 || true
   return 0
 }

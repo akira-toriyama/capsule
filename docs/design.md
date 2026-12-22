@@ -689,8 +689,11 @@ section editors) measured two things the AX-only profiles never hit:
   runs 3, 4 and 5 lost a key or the editor 11, 12 and 16 s after the step-1
   capture; run 5 traced it in the guest's unified log (tccd's
   kTCCServiceScreenCapture request at the capture, replayd's `SCAlert` at
-  +14 s, the app inactive 2 s later). Rule: **a driver takes its captures
-  after its last asserted key** (facet-edit's `shoot_editors`). A driver that
+  +14 s, the app inactive 2 s later). glance's
+  first run (2026-12-22) failed its focus gate the same way: seconds after a
+  capture, UserNotificationCenter was the frontmost app. Rule: **a driver
+  takes its captures after its last gate on a key or on the frontmost app**
+  (facet-edit's `shoot_editors`, the end of `glance-panel.sh`). A driver that
   only reads AX after a capture is unaffected, which is why the earlier
   profiles passed.
 - **Delivery of a key is checkable from inside the app.** facet's
