@@ -733,10 +733,11 @@ added five:
   then drops a preview that only its keyboard cursor holds (2026-12-22, facet
   5149221, sampled every 0.1 s inside 3 clones). Key went 0.3-1.0 s after
   replayd's `SCAlert showAlert…` log line and before the alert's window was on
-  screen. The front app does not show it: facet stops being a regular app when it loses key, so TextEdit
-  reads as the front app while UserNotificationCenter holds the focus. With
-  facet's capture replaced by a drawn picture, the same click kept key and the
-  preview until the driver clicked elsewhere, 12 s later, in 3 clones out of 3.
+  screen. The front app does not show it: facet stops being a regular app when
+  it loses key, so TextEdit reads as the front app while
+  UserNotificationCenter holds the focus. With facet's capture replaced by a
+  drawn picture, the same click kept key and the preview for as long as it was
+  watched, 11 s or more, in 3 clones out of 3.
 - **Allow ends facet's alert for the clone too.** After it, each of 8
   further previews in 4 clones kept key and stayed up for as long as it was
   watched, 10 s or more. So the first click of the driver's preview step only
