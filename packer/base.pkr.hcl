@@ -112,9 +112,8 @@ build {
   provisioner "shell" {
     scripts = [
       "provision/20-display.sh",
-      # provision/10-clt.sh is deliberately NOT here — the gate proved
-      # the verify loop needs no guest toolchain (build on the host).
-      # It stays available as a per-app OPTIONAL step.
+      # No step installs a toolchain — the gate proved the verify loop
+      # needs none in the guest (build on the host).
     ]
   }
 }

@@ -250,7 +250,7 @@ New verified facts (correcting / extending the notes above):
   `capsule-ax-dump` — see §Adding an app.)*
 - **Don't invoke `python3`/dev tools inside the vanilla VM** — it pops
   the CLT install dialog (visible in the gate screenshot). Parse JSON on
-  the host; keep the guest toolchain-free until `provision/10` bakes CLT.
+  the host; keep the guest toolchain-free.
 - vncdotool typing is lossy at full speed (`--delay 80`+ needed;
   path autocompletion in Go-to sheets can still mangle input — clear the
   field and retype when it does).
@@ -280,8 +280,7 @@ Design decisions this run settled:
   `@rpath` dylibs ride along) and the host-compiled helpers are
   shipped in as binaries; `capsule-click` left the image on 2026-12-15
   and rides the share instead, compiled by `verify.sh` each run (§A
-  synthetic event needs its sender alive). `provision/10-clt.sh` is
-  explicitly NOT part of the core bake. Apps are built and signed on
+  synthetic event needs its sender alive). Apps are built and signed on
   the host and arrive over a read-only share, and JSON is parsed on the
   host.
 - **A per-host SSH key** (`~/.tart/capsule-ssh/`, generated on first
@@ -939,7 +938,7 @@ perch, facet-isolate), all of which passed.
   peekaboo claim in this file was taken against) and aborts the bake on
   mismatch — peekaboo is the assert semantics, so a silent version
   change would change what PASS means. The second, unpinned path
-  (`provision/10-clt.sh`'s guest-side `brew install peekaboo`) was
+  (a guest-side `brew install peekaboo` in a provision script) was
   removed. Bumping the pin = update it, re-verify every profile,
   re-read this file's peekaboo claims.
 - ~~`profiles/sill-prism.toml` remains a skeleton~~ — closed 2026-08-04
