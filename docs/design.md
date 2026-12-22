@@ -978,28 +978,37 @@ window and its overlay.
   has no such copy.
 
 The AppKit ring on this gate, the baseline for its move onto sill's parts:
-halo 4694c08 with sill 10.4.0, in four fresh clones.
+halo 4694c08 with sill 10.4.0, in four fresh clones at 1x (§The display),
+2026-12-22 and 23, with a load average of 5 to 12 on the host.
 
 | what | measured |
 |---|---|
-| drag: how long after the window the ring reached a position | median 10-25 ms, p95 27-181 ms, worst 32-251 ms |
-| line at rest, default config | `7EA8FF`, 3.1 pt |
-| light outside it, of 255, in 1 pt steps from the line outwards | 36 44 37 33 27 22 18 14 9 5 3 2 0 |
-| flash | 3-5 blinks in 117-200 ms, line 4.7-4.8 pt |
-| line with effect off, `FF2D95`, 8 pt | `FF2C95`, 7.8 pt |
-| light outside it, the same way | 72 44 50 47 45 44 41 39 38 35 32 31 29 27 26 20 |
-| pets, `pet-lap-seconds = 4` | one lap in 3.97-4.00 s, the ghost 30-31 pt behind chomp, 31-32 frames a second |
-| CPU of halo at rest, default config | 0.7-1.5% of a core |
-| CPU of halo with pets | 8.2-12.5% of a core |
+| drag: how long after the window the ring reached a position | median 12-16 ms, p95 45-204 ms, worst 66-266 ms |
+| line at rest, default config | `7AA2F7`, 3.2 pt |
+| light outside it, of 255, in 1 pt steps from the line outwards | 46 41 37 32 27 22 18 14 9 6 4 2 1 0 |
+| flash | 4-5 blinks in 117-167 ms, line 4.8 pt |
+| line with effect off, `FF2D95`, 8 pt | `FF2C95`, 8.0 pt |
+| light outside it, the same way | 50 49 48 48 45 43 41 39 37 35 33 31 29 27 25 23 |
+| pets, `pet-lap-seconds = 4` | one lap in 3.99-4.01 s, the ghost 32 pt behind chomp, 30-32 frames a second |
+| CPU of halo at rest, default config | 0.6% of a core |
+| CPU of halo with pets | 6.6-7.1% of a core |
 
 The first value of each light row is the pixel next to the line.
+
+A loaded host fails this gate with nothing broken in halo. The same halo
+failed at load averages near 40 (two runs) and 78 (one run). Each of the
+three runs failed one or more of the legs that watch a flash. In one of them
+a flash stood still for 1.4 s, and in another the ring reached a position of
+the drag 1.6 s late. The legs for the line at rest and its light passed in
+each.
 
 The gate fails a halo that is broken on purpose. One build had seven parts
 broken, and the legs for the drag, the light, the reload in a flash, the
 hidden overlay, the square corner and the pets each failed. Its seventh
 part, a redraw clock that never stops, passed at 2.3% of a core, because a
 ring without its glow is cheap to draw. A halo with only that clock broken
-failed the CPU leg at 18.5% and passed every other one.
+failed the CPU leg at 18.5% and passed every other one. Both broken builds
+ran at 2x, where the pets took 8.2-12.5% of a core.
 
 ### Films of a gesture (wand-cast and wand, t-vpvg, 2026-12-22)
 
@@ -1071,9 +1080,11 @@ one for each row, on a host whose main screen is at 2x:
   pixel wide, has no pixel of its own in a capture.
 - **Clicks and AX frames are in points, but a frame can move with the
   scale.** `wand` (v12.1.0) listed the same elements at 1x and at 2x in all
-  28 of its AX dumps. 20 dumps were equal. In the labeled toolbar the frames
-  moved by up to 4 points, in the other six dumps by 1. The drivers read a
-  frame from the dump before they click it.
+  28 of its AX dumps. 20 dumps were equal. In the two of the labeled toolbar
+  the frames moved by up to 4 points, in the other six by 1.
+- **All 15 profiles pass at 1x** (2026-12-22 and 23). `wand` and `wand-cast`
+  ran wand v12.1.0, and the other 13 ran the last build of their app on this
+  Mac.
 - **2x does not break the row context menu.** wand v11.0.0 opened the tome,
   opened the row context menu and deleted the row in 8 rounds out of 8 in one
   clone at 2x, with a restart of wand before each round. In rounds 1 to 4 the
