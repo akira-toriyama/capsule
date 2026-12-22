@@ -30,11 +30,11 @@
 #      sourced and must define `drive`; it runs on the HOST and talks
 #      to the guest through the helpers below (guest stays
 #      toolchain-free — JSON is parsed here, not there). A driver keeps
-#      only the app-specific proof; the launch/poll/assert/snap steps
-#      every driver shares are the composed helpers (launch_and_wait,
-#      ax_wait, assert_labels, snap_bonus), never re-implemented per app
+#      only the app-specific proof; the steps that drivers share are the
+#      composed helpers (launch_and_wait, summon_until, ax_wait, ax_frame,
+#      assert_labels, snap_bonus, …), never re-implemented per app
 #   6. verdict    — artifacts/<name>/ holds every capture; the clone is
-#      destroyed either way
+#      destroyed either way, and the apps in it with it: a driver ends none
 #
 # Exit: 0 pass · 1 assertion failed · 2 usage · 3 missing prerequisite,
 # or no VM slot within CAPSULE_SLOT_WAIT.
@@ -383,6 +383,16 @@ launch_app() {
   [ -n "$LAUNCH_STDIN" ] && stdinq="\"\$HOME\"/$(q "$LAUNCH_STDIN")"
   while IFS= read -r e; do [ -n "$e" ] && env_kv+=("$e"); done < <(pfa '.["launch-env"]')
   # No `env` prefix at all when the profile declares no launch-env: an
+# keys <peekaboo type args> — peekaboo in this process (no on-demand daemon)
+# with its visual feedback off: one process less that could take the focus.
+# A peekaboo error is the lab's, not the app's: it is said, with its output in
+# $ART/keys.err, so that the step that fails next is not read as the app's
+# failure.
+keys() {
+  vm env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false "$PB" type "$@" \
+    >/dev/null 2>>"$ART/keys.err" || say "lab: peekaboo type $* failed (see $ART/keys.err)"
+}
+
   # empty array would otherwise quote to `env ''` and die rc=127 trying
   # to exec an empty command name (t-gsen).
   [ "${#env_kv[@]}" -gt 0 ] && envq="env $(q "${env_kv[@]}")"
@@ -392,9 +402,11 @@ launch_app() {
 
 # Poll instead of sleeping: boot/render timing is the one thing that is
 # NOT deterministic in a fresh clone.
-wait_proc() { # wait_proc <pattern> [tries]
-  for _ in $(seq 1 "${2:-20}"); do
-    vm pgrep -f "$1" >/dev/null 2>&1 && return 0
+# poll <tries> <command…> — run it once a second until it succeeds.
+poll() {
+  local tries="$1"; shift
+  for _ in $(seq 1 "$tries"); do
+    "$@" && return 0
     sleep 1
   done
   return 1
@@ -414,6 +426,7 @@ front_app() {
 # SwiftUI tree; same failure class as prism, t-c4pv). capsule-ax-dump
 # (helpers/ax-dump.swift, baked into the image) walks the raw
 # AXUIElement tree and sees both AppKit and SwiftUI content. Drivers
+wait_proc() { poll "${2:-20}" vm pgrep -f "$1" >/dev/null 2>&1; } # <pattern> [tries]
 # assert on the .txt; text attributes are printed quoted, so
 # `grep '"Alpha"'` matches exactly the fixture's label.
 ax_dump() { # ax_dump <app> <artifact-name> -> $ART/<name>.txt
@@ -421,6 +434,7 @@ ax_dump() { # ax_dump <app> <artifact-name> -> $ART/<name>.txt
   [ -s "$ART/$2.txt" ]
 }
 
+in_front() { [ "$(front_app)" = "$1" ]; } # <name>
 # Screenshot tier — a BONUS, never the gate: Screen Recording
 # re-confirms ~monthly on Tahoe, Accessibility is forever.
 #
@@ -436,6 +450,22 @@ SNAP_MIN_BYTES=50000
 snap() { # snap <artifact-name>
   [ "$TIER" = "screenshot" ] || { say "snap $1 skipped (verify-tier=$TIER)"; return 0; }
   local size=0
+# ax_frames <ax-listing> <grep-arg…> — "x y w h" of each element whose line
+# matches. The walker prints whole points, negative left of the screen or
+# above it, and NaN for an element that has had no layout pass yet: that one
+# is skipped.
+ax_frames() {
+  grep "${@:2}" "$1" | sed -nE 's/.* at \((-?[0-9]+),(-?[0-9]+)\) ([0-9]+)x([0-9]+)$/\1 \2 \3 \4/p'
+}
+# ax_frame, ax_centre — the first of them, and its centre "x y"; exit 1 when
+# no element that matches has a frame.
+ax_frame() { ax_frames "$@" | sed -n 1p | grep .; }
+ax_centre() {
+  local x y w h
+  read -r x y w h < <(ax_frame "$@") || return 1
+  echo "$((x + w / 2)) $((y + h / 2))"
+}
+
   for _ in $(seq 1 12); do
     pb image --mode screen --path "/tmp/snap-$1.png" >/dev/null 2>&1 \
       && vmget "/tmp/snap-$1.png" "$ART/$1.png" || return 1
@@ -513,6 +543,21 @@ assert_labels() {
   [ "${#missing[@]}" -eq 0 ] || fail "$what: ${missing[*]} (see $file)"
 }
 
+# summon_until "<arg>…" <artifact-name> <tries> <grep-arg…> — run the app's
+# binary once more as its command-line client, look at the app's AX tree once
+# (ax_wait), and repeat until the tree matches. For a command that may be sent
+# twice, like facet's `view --open`: the client posts over the DNC and exits 0
+# whether or not a server heard it. A post from before the server's observer
+# is lost without a word, and a loaded host makes that window wide (2026-08-11).
+summon_until() {
+  local args="$1" name="$2" tries="$3"; shift 3
+  for _ in $(seq 1 "$tries"); do
+    vmsh "'$GUEST_APP/Contents/MacOS/$EXE' $args"
+    ax_wait "$EXE" "$name" 1 "$@" && return 0
+  done
+  return 1
+}
+
 # snap_bonus <artifact-name> — the screenshot as a BONUS: report either
 # outcome, never fail the run over it (see snap).
 snap_bonus() {
@@ -545,13 +590,23 @@ backdrop() {
 # the screen. One click on Allow answers it for the rest of the clone's life
 # (docs/design.md §Pixels and motion as a gate).
 answer_capture_alert() {
+# open_calculator — Calculator in front with its window up, and its AX tree in
+# $ART/calc-ax.txt. It is on every macOS, has one window of a fixed size and
+# asks nothing, so it is what the drivers hug, label and click.
+open_calculator() {
+  vmsh 'open -a Calculator' || { fail "lab: could not open Calculator"; return 1; }
+  ax_wait Calculator calc-ax 10 '^AXWindow' \
+    || { fail "lab: Calculator never showed a window (see $ART/calc-ax.txt, $ART/calc-ax.err)"; return 1; }
+  poll 20 in_front Calculator || { fail "lab: Calculator never came to the front"; return 1; }
+}
+
   local x y
   ax_wait UserNotificationCenter capture-alert 15 'title="Allow"' || {
     say "lab: no capture alert within 30 s of the first capture"
     return 0
   }
-  read -r x y < <(sed -nE 's/.*title="Allow" at \(([0-9]+),([0-9]+)\) ([0-9]+)x([0-9]+)$/\1 \2/p' "$ART/capture-alert.txt")
-  click $((x + 40)) $((y + 10)) left
+  read -r x y < <(ax_centre "$ART/capture-alert.txt" 'title="Allow"')
+  click "$x" "$y" left
   ax_wait UserNotificationCenter capture-alert-gone 5 ! 'title="Allow"' \
     || { fail "lab: the capture alert is still up after a click on Allow (see $ART/capture-alert-gone.txt)"; return 1; }
 }

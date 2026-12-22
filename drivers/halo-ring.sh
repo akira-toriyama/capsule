@@ -48,11 +48,6 @@ REST_CPU_MAX=3.0
 
 HALO_PID="" CALC_PID="" EDIT_PID=""
 
-# An ssh whose connection dies has to end. This driver makes about a hundred
-# of them, and one waited 9 minutes on a connection that the guest had
-# already dropped (2026-12-22; why it dropped is not known).
-SSH_OPTS+=(-o ServerAliveInterval=5 -o ServerAliveCountMax=3)
-
 # watch_ring <name> <seconds> <guest-snippet> <x,y>… — record the points into
 # $ART/<name>.px with `capsule-watch pixels`, and run the snippet in the guest
 # 0.3 s after the recording is live.
@@ -213,11 +208,10 @@ drive() {
   stage_helper window-watch.swift capsule-watch || { fail "no capsule-watch"; return 1; }
 
   # Two windows of two apps, side by side, both clear of each other's ring.
-  vmsh 'echo capsule >/tmp/ring.txt; open -a Calculator; open -a TextEdit /tmp/ring.txt'
-  wait_proc 'MacOS/Calculator' && wait_proc 'MacOS/TextEdit' || { fail "Calculator or TextEdit never started"; return 1; }
+  open_calculator || return 1
+  vmsh 'echo capsule >/tmp/ring.txt; open -a TextEdit /tmp/ring.txt'
+  ax_wait TextEdit edit-ax 10 '^AXWindow' || { fail "lab: TextEdit never showed a window"; return 1; }
   CALC_PID="$(vm pgrep -x Calculator)" EDIT_PID="$(vm pgrep -x TextEdit)"
-  ax_wait Calculator calc-ax 10 '^AXWindow' && ax_wait TextEdit edit-ax 10 '^AXWindow' \
-    || { fail "Calculator or TextEdit never showed a window"; return 1; }
   # Any process with a window raises the alert, so halo need not be up yet.
   vm "$SHARE/capsule-watch" pixels "$CALC_PID" 1 0,0 >"$ART/first-capture.px" 2>&1 \
     || { fail "capsule-watch cannot capture (see $ART/first-capture.px)"; return 1; }
@@ -376,8 +370,5 @@ drive() {
 
   app_log >"$ART/app.log"
   snap_bonus halo-ring
-  vm pkill -f "/Contents/MacOS/halo" >/dev/null 2>&1 || true
-  vm pkill -x Calculator >/dev/null 2>&1 || true
-  vm pkill -x TextEdit >/dev/null 2>&1 || true
   return "$VERDICT"
 }

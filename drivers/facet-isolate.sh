@@ -23,16 +23,11 @@ drive() {
   launch_and_wait "/Contents/MacOS/facet" "facet server" "refresh fetched" || return 1
   app_log >"$ART/app.log"
 
-  local ok=""
-  for _ in $(seq 1 10); do
-    vm "$GUEST_APP/Contents/MacOS/facet" view --open tree
-    ax_wait facet tree-ax 1 -i "Isolate" && { ok=1; break; }
-  done
-  if [ -z "$ok" ]; then
+  summon_until "view --open tree" tree-ax 10 -i "Isolate" || {
     app_log >"$ART/app.log"
     fail "tree never showed the isolate section (see $ART/tree-ax.txt, $ART/app.log)"
     return 1
-  fi
+  }
   say "config-proof — tree renders the isolate desktop's section"
 
   local view
@@ -57,6 +52,5 @@ drive() {
 
   snap_bonus facet-isolate
 
-  vm pkill -f "/Contents/MacOS/facet" >/dev/null 2>&1 || true
   return 0
 }
