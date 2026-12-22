@@ -12,7 +12,9 @@ peekaboo `click` exposes only `--right` and `--double` — **no
 middle-click / arbitrary mouse button**. Verified absent through peekaboo
 HEAD 3.9.4 (2026-07-15), not just the installed 3.5.2. wand's **tome**
 panel opens on a **middle-click**, so all five wand `t-k4hf` acceptance
-items are undriveable without this ~60-line CGEvent shim.
+items are undriveable without this CGEvent shim. A wand **cast** is a
+drag with the right button, and `peekaboo drag` has no button option
+either (`peekaboo drag --help`, 3.9.4, 2026-12-22).
 
 - **Interim:** keep `click.swift`, pin the peekaboo version it
   complements (done 2026-08-04: `bake.sh` `PEEKABOO_PIN`, t-qahk),

@@ -37,6 +37,13 @@ renaming a term lands in the same PR as the code change (house rule).
 - **fixture** — a complete, self-contained app config used for an
   acceptance run (e.g. `fixtures/wand-tome.toml`). glance has no config:
   its fixture, `fixtures/glance-panel.md`, is the text it reads on stdin.
+- **film** — a recording of one region of the guest's screen during one
+  gesture, kept as the pictures that were on screen at chosen times after a mark
+  (`film` in `verify.sh`). A **mark** is a moment with a name: the time the
+  window server took a button-down, a turn, a hold or a button-up, or any
+  other that the driver names.
+- **look** — one config of an app, with the gesture that shows it: a film
+  each in `drivers/wand-cast.sh` and `drivers/wand-tome.sh`.
 - **the gate** — the risk-gated bring-up experiment that preceded the
   Packer bake: prove one headless vertical slice by hand first. Passed
   2026-08-03 and superseded by `make bake`; kept as a term because

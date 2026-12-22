@@ -58,7 +58,7 @@ need() { command -v "$1" >/dev/null 2>&1 || {
 need tart
 need yq "profiles are TOML and are parsed on the host"
 need jq "peekaboo's JSON is parsed on the host — the guest is toolchain-free"
-need swiftc "capsule-click is compiled on the host each run (Xcode or the Command Line Tools)"
+need swiftc "the helpers on the share are compiled on the host each run (Xcode or the Command Line Tools)"
 
 # Fail fast, and say HOW to get a base, not just that one is missing:
 # bake is human-zero (docs/design.md §Bake result), and the .tvm route
@@ -175,22 +175,25 @@ SIGN_ID="$(codesign -dv --verbose=2 "$STAGE/$APP" 2>&1 |
 say "staged $APP (signed: $SIGN_ID)"
 [ -n "$FIXTURE" ] && cp "$FIXTURE" "$STAGE/fixture.toml"
 
-# capsule-click rides the share, compiled here — not baked into the base:
-# a helper fix then takes effect on the next run, not the next bake (t-n52k).
+# stage_helper <source in helpers/> <name> — compile a guest helper here and
+# put it on the share. The helpers that ride the share are not baked into the
+# base: a fix then takes effect on the next run, not the next bake (t-n52k).
 # Cached by the source's hash, so runs from clones that differ never swap
 # binaries; built under a temp name and moved, so concurrent runs never see
 # half a file. Any binary started over SSH is covered by the ssh-context
 # grant (provision/30-consent-core.sh), wherever it lives.
-CLICK_SRC="helpers/click.swift"
-CLICK_BIN="$HOME/.tart/capsule-helpers/capsule-click-$(shasum -a 256 "$CLICK_SRC" | cut -c1-12)"
-if [ ! -x "$CLICK_BIN" ]; then
-  mkdir -p "$(dirname "$CLICK_BIN")"
-  swiftc -O -target "$(uname -m)-apple-macos26.0" -o "$CLICK_BIN.$$" "$CLICK_SRC" \
-    >>"$ART/build.log" 2>&1 \
-    || { echo "verify: $CLICK_SRC did not compile (see $ART/build.log)" >&2; exit 1; }
-  mv -f "$CLICK_BIN.$$" "$CLICK_BIN"
-fi
-cp "$CLICK_BIN" "$STAGE/capsule-click"
+stage_helper() {
+  local src="helpers/$1" bin
+  bin="$HOME/.tart/capsule-helpers/$2-$(shasum -a 256 "$src" | cut -c1-12)"
+  if [ ! -x "$bin" ]; then
+    mkdir -p "$(dirname "$bin")"
+    swiftc -O -target "$(uname -m)-apple-macos26.0" -o "$bin.$$" "$src" >>"$ART/build.log" 2>&1 \
+      || { echo "verify: $src did not compile (see $ART/build.log)" >&2; return 1; }
+    mv -f "$bin.$$" "$bin"
+  fi
+  cp "$bin" "$STAGE/$2"
+}
+stage_helper click.swift capsule-click || exit 1
 
 EXE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' \
         "$STAGE/$APP/Contents/Info.plist" 2>/dev/null || echo "")"
@@ -313,6 +316,7 @@ say "clone up at $IP"
 # --- guest helpers (the driver's whole vocabulary) ------------------
 PB="/Users/admin/peekaboo/bin/peekaboo"
 CLICK="$SHARE/capsule-click"
+WATCH="$SHARE/capsule-watch"
 AXDUMP="/Users/admin/capsule-helpers/capsule-ax-dump"
 
 q() { local a out=""; for a in "$@"; do out+="$(printf '%q' "$a") "; done; printf '%s' "$out"; }
@@ -512,6 +516,68 @@ assert_labels() {
 snap_bonus() {
   snap "$1" && say "captured $ART/$1.png" \
             || say "screenshot unavailable (bonus tier — not a failure)"
+}
+
+# reconfig <reload-ERE> — the app's config becomes stdin, by a rename as in an
+# editor's atomic save, and the app logs one more line that matches.
+reconfig() {
+  local ere; ere="$(q "$1")"
+  vmsh "log=/tmp/capsule-app.log; n=\$(grep -c -E -- $ere \$log)
+        cat >/tmp/next-config && mv /tmp/next-config \"\$HOME\"/$(q "$FIXTURE_DEST") || exit 2
+        for i in \$(seq 100); do [ \$(grep -c -E -- $ere \$log) -gt \$n ] && exit 0; sleep 0.1; done
+        exit 1" || fail "$NAME did not log '$1' within 10 s of a config save"
+}
+
+# backdrop <x> <y> <w> <h> — an empty TextEdit window with that frame: a flat
+# white surface under what the app draws, and a window with an AX target.
+backdrop() {
+  vmsh ': >/tmp/backdrop.txt; open -a TextEdit /tmp/backdrop.txt'
+  ax_wait TextEdit backdrop-ax 20 '^AXWindow' || { fail "lab: TextEdit never showed a window"; return 1; }
+  pb window set-bounds --app TextEdit --x "$1" --y "$2" --width "$3" --height "$4" >"$ART/backdrop.out" 2>&1
+  ax_wait TextEdit backdrop-ax 5 "^AXWindow.* at ($1,$2) $3x$4\$" \
+    || fail "lab: TextEdit's window is not at $* (see $ART/backdrop-ax.txt, $ART/backdrop.out)"
+}
+
+# answer_capture_alert — the first capture of a clone makes macOS ask about
+# it 5-20 s later, in an alert that takes the front and covers the middle of
+# the screen. One click on Allow answers it for the rest of the clone's life
+# (docs/design.md §Pixels and motion as a gate).
+answer_capture_alert() {
+  local x y
+  ax_wait UserNotificationCenter capture-alert 15 'title="Allow"' || {
+    say "lab: no capture alert within 30 s of the first capture"
+    return 0
+  }
+  read -r x y < <(sed -nE 's/.*title="Allow" at \(([0-9]+),([0-9]+)\) ([0-9]+)x([0-9]+)$/\1 \2/p' "$ART/capture-alert.txt")
+  click $((x + 40)) $((y + 10)) left
+  ax_wait UserNotificationCenter capture-alert-gone 5 ! 'title="Allow"' \
+    || { fail "lab: the capture alert is still up after a click on Allow (see $ART/capture-alert-gone.txt)"; return 1; }
+}
+
+# film <name> <x,y,w,h> <guest-snippet> <mark>+<ms>… — record that region of
+# the screen while the snippet runs in the guest, and keep in $ART the frame
+# that was on screen <ms> after each mark (`capsule-watch film`). Marks are
+# lines `<epoch seconds> <mark>` on the snippet's stdout: "$CLICK" drag prints
+# down, turn, hold and up, and `mark <name>` prints any other. A later
+# animation of the same film therefore needs a mark of its own name.
+film() {
+  local name="$1" region="$2" snippet="$3"; shift 3
+  vmsh "mkdir -p /tmp/film; cd /tmp/film; : >$name.marks; CLICK=$(q "$CLICK")
+        mark() { perl -MTime::HiRes=time -e 'printf \"%.3f %s\\n\", time, shift' \"\$1\"; }
+        $(q "$WATCH") film 15 $region $name $name.marks $* >$name.log 2>&1 & w=\$!
+        while kill -0 \$w 2>/dev/null && ! grep -q ready $name.log; do sleep 0.05; done
+        { $snippet
+        } >>$name.marks 2>$name.err
+        wait \$w; rc=\$?; cat $name.log $name.err; exit \$rc" >"$ART/$name.film" 2>&1 \
+    && vmget "/tmp/film/$name-*.png" "$ART/" \
+    || fail "$name: no film (see $ART/$name.film)"
+}
+
+# film_setup — before the first `film`: the recorder on the share, and the
+# capture alert answered.
+film_setup() {
+  stage_helper window-watch.swift capsule-watch || { fail "no capsule-watch"; return 1; }
+  film first-capture 0,0,8,8 'mark start' start+0 && answer_capture_alert
 }
 
 # --- 5. the lab is bare, and the clone is human-zero ------------------

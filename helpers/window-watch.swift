@@ -1,9 +1,11 @@
-// capsule-watch — what one process draws, and where its window is, many
-// times a second. An ssh round trip per look is far too slow for either:
-// halo's focus flash lasts 167 ms, and a drag moves a window every few ms.
+// capsule-watch — what one process draws, where its window is, and what the
+// screen shows, many times a second. An ssh round trip per look is far too
+// slow for any of them: halo's focus flash lasts 167 ms, a drag moves a
+// window every few ms, and wand's fire burst is gone after 0.9 s.
 //
 //   usage: capsule-watch pixels <pid> <seconds> <x,y>…
 //          capsule-watch frames <pid> <target-pid> <seconds>
+//          capsule-watch film <seconds> <x,y,w,h> <prefix> <marks-file> <mark>+<ms>…
 //
 // pixels — record the display with ONLY the windows of <pid> on it, on
 //   black, so what other apps show never reaches a sample. One line per
@@ -15,16 +17,27 @@
 //     <epoch seconds> <x y w h of <target-pid>'s front layer-0 window>
 //                     <x y w h of <pid>'s front window, any layer>
 //   A side with no window on screen prints `- - - -`.
+// film — record a region of the display with everything on it but the
+//   pointer, in the display's own pixels, up to 30 frames a second. While it
+//   records, the caller appends lines `<epoch seconds> <mark>` to
+//   <marks-file> (`capsule-click drag` prints them). For each pick, the frame
+//   that was on screen <ms> after the first line of that mark goes to
+//   <prefix>-<mark><ms>.png, with a line that names the file, its size in
+//   pixels, the display's scale and the age of the frame. It ends after the
+//   last pick; a pick that has not come within <seconds> is an error.
 //
-// Both print `ready` once they are looking and `end <lines>` when <seconds>
-// are over, so a reader can tell a quiet run from one that died. Times are
-// wall-clock, the clock of the family's log lines.
+// All three print `ready` once they are looking and `end <lines>` at the end
+// (pixels and frames: when <seconds> are over), so a reader can tell a quiet
+// run from one that died. Times are wall-clock, the clock of the family's
+// log lines.
 //
-//   exit: 0 done · 1 no such window / capture refused · 2 usage
+//   exit: 0 done · 1 no such window / capture refused / no such pick · 2 usage
 
 import AppKit
 import CoreMedia
+import ImageIO
 import ScreenCaptureKit
+import UniformTypeIdentifiers
 
 func die(_ code: Int32, _ message: String) -> Never {
     FileHandle.standardError.write(Data("capsule-watch: \(message)\n".utf8))
@@ -32,8 +45,14 @@ func die(_ code: Int32, _ message: String) -> Never {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 5, let pid = pid_t(args[2]) else {
-    die(2, "usage: capsule-watch pixels <pid> <seconds> <x,y>… | frames <pid> <target-pid> <seconds>")
+guard args.count >= 5 else {
+    die(2, "usage: capsule-watch pixels <pid> <seconds> <x,y>… | frames <pid> <target-pid> <seconds>"
+        + " | film <seconds> <x,y,w,h> <prefix> <marks-file> <mark>+<ms>…")
+}
+/// The process that `pixels` and `frames` look at.
+func watchedPid() -> pid_t {
+    guard let pid = pid_t(args[2]) else { die(2, "not a pid: \(args[2])") }
+    return pid
 }
 setvbuf(stdout, nil, _IOLBF, 0)
 
@@ -83,7 +102,7 @@ final class Sampler: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
-func watchPixels(seconds: Double, points: [(x: Int, y: Int)]) async throws {
+func watchPixels(pid: pid_t, seconds: Double, points: [(x: Int, y: Int)]) async throws {
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
     guard let app = content.applications.first(where: { $0.processID == pid }),
           let display = content.displays.first else { die(1, "pid \(pid) has no window to capture") }
@@ -112,7 +131,7 @@ func watchPixels(seconds: Double, points: [(x: Int, y: Int)]) async throws {
 
 // MARK: - frames
 
-func watchFrames(target: pid_t, seconds: Double) {
+func watchFrames(pid: pid_t, target: pid_t, seconds: Double) {
     func rect(_ row: [String: Any]?) -> String {
         guard let b = row?[kCGWindowBounds as String] as? [String: Double],
               let x = b["X"], let y = b["Y"], let w = b["Width"], let h = b["Height"]
@@ -145,6 +164,127 @@ func watchFrames(target: pid_t, seconds: Double) {
     print("end \(printed)")
 }
 
+// MARK: - film
+
+struct Pick {
+    let mark: String, ms: Double
+    init?(_ arg: String) {
+        guard let plus = arg.lastIndex(of: "+"), plus != arg.startIndex,
+              let ms = Double(arg[arg.index(after: plus)...]), ms >= 0 else { return nil }
+        (mark, self.ms) = (String(arg[..<plus]), ms)
+    }
+}
+
+/// The frames of a region, each kept only if it differs from the one before.
+final class Reel: NSObject, SCStreamOutput, SCStreamDelegate {
+    struct Frame { let time: Double, width: Int, height: Int, bgra: Data }
+    private(set) var frames: [Frame] = []
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer,
+                of type: SCStreamOutputType) {
+        guard type == .screen,
+              let info = CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]],
+              let raw = info.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
+              let image = buffer.imageBuffer
+        else { return }
+        CVPixelBufferLockBaseAddress(image, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(image) else { return }
+        let width = CVPixelBufferGetWidth(image), height = CVPixelBufferGetHeight(image)
+        let row = CVPixelBufferGetBytesPerRow(image)
+        var bgra = Data(capacity: width * height * 4)   // a copy: the stream reuses its buffers
+        for y in 0..<height {
+            bgra.append((base + y * row).assumingMemoryBound(to: UInt8.self), count: width * 4)
+        }
+        if let last = frames.last, last.bgra == bgra { return }
+        frames.append(Frame(time: buffer.presentationTimeStamp.seconds + wallOffset,
+                            width: width, height: height, bgra: bgra))
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: any Error) {
+        die(1, "the capture stopped: \(error.localizedDescription)")
+    }
+}
+
+func writePNG(_ frame: Reel.Frame, scale: Double, to path: String) {
+    let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
+    guard let provider = CGDataProvider(data: frame.bgra as CFData),
+          let image = CGImage(width: frame.width, height: frame.height, bitsPerComponent: 8,
+                              bitsPerPixel: 32, bytesPerRow: frame.width * 4,
+                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: CGBitmapInfo(rawValue: info), provider: provider,
+                              decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+          let out = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL,
+                                                    UTType.png.identifier as CFString, 1, nil)
+    else { die(1, "cannot write \(path)") }
+    CGImageDestinationAddImage(out, image, [kCGImagePropertyDPIWidth: 72 * scale,
+                                            kCGImagePropertyDPIHeight: 72 * scale] as CFDictionary)
+    guard CGImageDestinationFinalize(out) else { die(1, "cannot write \(path)") }
+}
+
+func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
+          picks: [Pick]) async throws {
+    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+    guard let display = content.displays.first else { die(1, "no display to capture") }
+    let filter = SCContentFilter(display: display, excludingWindows: [])
+    let scale = Double(filter.pointPixelScale)
+    let config = SCStreamConfiguration()
+    config.sourceRect = region
+    config.width = Int(region.width * scale)
+    config.height = Int(region.height * scale)
+    config.pixelFormat = kCVPixelFormatType_32BGRA
+    config.colorSpaceName = CGColorSpace.sRGB
+    config.showsCursor = false
+    config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+    config.queueDepth = 8
+    let reel = Reel()
+    let queue = DispatchQueue(label: "capsule-watch")
+    let stream = SCStream(filter: filter, configuration: config, delegate: reel)
+    try stream.addStreamOutput(reel, type: .screen, sampleHandlerQueue: queue)
+    try await stream.startCapture()
+    let limit = Date().timeIntervalSince1970 + seconds
+    // The first frame is the state before anything the caller does.
+    while queue.sync(execute: { reel.frames.isEmpty }) {
+        guard Date().timeIntervalSince1970 < limit else { die(1, "no frame within \(seconds) s") }
+        try await Task.sleep(nanoseconds: 10_000_000)
+    }
+    print("ready")
+
+    var times: [String: Double] = [:]
+    while true {
+        for line in ((try? String(contentsOfFile: marksPath, encoding: .utf8)) ?? "").split(separator: "\n") {
+            let words = line.split(separator: " ")
+            if words.count == 2, let t = Double(words[0]), times[String(words[1])] == nil {
+                times[String(words[1])] = t
+            }
+        }
+        let now = Date().timeIntervalSince1970
+        let due = picks.map { p in times[p.mark].map { $0 + p.ms / 1000 } ?? .infinity }.max() ?? now
+        if now > due + 0.1 { break }   // a frame is delivered a little after it was shown
+        guard now < limit else {
+            let late = picks.filter { (times[$0.mark] ?? .infinity) + $0.ms / 1000 > now }
+            die(1, "no " + late.map { "\($0.mark)+\(Int($0.ms))" }.joined(separator: ", ")
+                + " within \(seconds) s")
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    try await stream.stopCapture()
+    let frames = queue.sync { reel.frames }
+    for p in picks {
+        let due = times[p.mark]! + p.ms / 1000
+        guard let frame = frames.last(where: { $0.time <= due }) else {
+            die(1, "\(p.mark)+\(Int(p.ms)) is before the first frame")
+        }
+        let path = "\(prefix)-\(p.mark)\(Int(p.ms)).png"
+        writePNG(frame, scale: scale, to: path)
+        print(String(format: "%@ %dx%d px, scale %g, drawn %.0f ms before the pick",
+                     (path as NSString).lastPathComponent, frame.width, frame.height, scale,
+                     (due - frame.time) * 1000))
+    }
+    print("end \(frames.count)")
+}
+
 // MARK: - main
 
 _ = NSApplication.shared   // the window-server connection ScreenCaptureKit needs
@@ -157,8 +297,9 @@ case "pixels":
         guard xy.count == 2 else { die(2, "not a point: \(arg)") }
         return (xy[0], xy[1])
     }
+    let pid = watchedPid()
     Task {
-        do { try await watchPixels(seconds: seconds, points: points) }
+        do { try await watchPixels(pid: pid, seconds: seconds, points: points) }
         catch { die(1, "no capture: \(error.localizedDescription)") }
         exit(0)
     }
@@ -167,7 +308,24 @@ case "frames":
     guard let target = pid_t(args[3]), let seconds = Double(args[4]) else {
         die(2, "frames takes a pid and a number of seconds")
     }
-    watchFrames(target: target, seconds: seconds)
+    watchFrames(pid: watchedPid(), target: target, seconds: seconds)
+case "film":
+    let r = args[3].split(separator: ",").compactMap { Double($0) }
+    guard let seconds = Double(args[2]), r.count == 4, args.count > 6 else {
+        die(2, "film takes <seconds> <x,y,w,h> <prefix> <marks-file> <mark>+<ms>…")
+    }
+    let picks = args.dropFirst(6).map { arg -> Pick in
+        guard let pick = Pick(arg) else { die(2, "not a pick: \(arg)") }
+        return pick
+    }
+    Task {
+        do {
+            try await film(seconds: seconds, region: CGRect(x: r[0], y: r[1], width: r[2], height: r[3]),
+                           prefix: args[4], marksPath: args[5], picks: picks)
+        } catch { die(1, "no capture: \(error.localizedDescription)") }
+        exit(0)
+    }
+    RunLoop.main.run()
 default:
     die(2, "unknown mode: \(args[1])")
 }
