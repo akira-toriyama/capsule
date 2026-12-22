@@ -24,7 +24,7 @@ renaming a term lands in the same PR as the code change (house rule).
   over VNC with zero host windows. Alternatives (sqlite3 pre-seed,
   MDM/PPPC) are impractical here — see design.md.
 - **shared core** — what every verify VM needs, identical across apps:
-  macOS 26 base, 4CPU/8GB/50GB, single deterministic 1024×768 display,
+  macOS 26 base, 4CPU/8GB/50GB, one display of 1024×768 px at 1x,
   AX + Screen-Recording grants for the ssh context, a click helper +
   peekaboo, SSH admin/admin. Baked into the base image. Deliberately
   **no toolchain**: apps are built and signed on the host and arrive

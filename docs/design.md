@@ -300,7 +300,7 @@ left as tribal knowledge):
    display-refit let the guest serve a 1280px-wide framebuffer while
    `tart get` still reported 1024x768, so every click coordinate was
    off. `--no-display-refit` is mandatory, and the script aborts if the
-   measured framebuffer is not a 1024x768 multiple.
+   measured framebuffer is not 1024 px wide.
 4. **Fixed sleeps cannot drive the privacy panes.** Rows render seconds
    after the window opens, and the base image restores a Terminal
    window that can sit *on top* of System Settings (the click then
@@ -328,7 +328,7 @@ base baked the same day by `make bake`.
 | profile | host | `profiles/<x>.toml` = the per-app variable surface (`yq -p toml`) |
 | build | host | detached git worktree → ad-hoc-signed `.app` |
 | stage | host | `~/.tart/capsule-stage/<x>/` — the only thing the guest sees |
-| clone | host | `tart clone` + `--display 1024x768 --no-display-refit` |
+| clone | host | `tart clone` + `--display 1024x768px --no-display-refit` (§The display) |
 | lab | guest | assert user activity, wait for the login's reopen pass, refuse a clone that reopened any app but Finder |
 | drive | host | `drivers/<x>.sh` defines `drive()`, uses the loop's helpers |
 | assert | host | AX tier gates; pixels are a bonus artifact |
@@ -380,10 +380,9 @@ what built the bundle it reuses.
   A run that never composites loses a bonus artifact, never a PASS.
 - **The VNC framebuffer width is not stable early in boot.** A capture
   taken right after `tart run` reported 1280 px on a VM pinned to
-  1024×768, settling seconds later; the same base has been observed
-  serving both 1× (1024) and 2× (2048). The consent script now *probes
-  until it settles* and only aborts if it never does — an abort on the
-  first sample turned a boot race into a failed bake.
+  1024×768, settling seconds later. The consent script *probes until it
+  settles* and only aborts if it never does — an abort on the first sample
+  turned a boot race into a failed bake.
 - **The consent flow's own alert blocks the consent flow.** Registering
   `sshd-keygen-wrapper` raises the "…would like to control this
   computer" alert, and it lands exactly on the row area (x 283–741,
@@ -979,28 +978,39 @@ window and its overlay.
   has no such copy.
 
 The AppKit ring on this gate, the baseline for its move onto sill's parts:
-halo 4694c08 with sill 10.4.0, in four fresh clones.
+halo 4694c08 with sill 10.4.0, in four fresh clones at 1x (§The display),
+2026-12-22 and 23, with a load average of 5 to 12 on the host.
 
 | what | measured |
 |---|---|
-| drag: how long after the window the ring reached a position | median 10-25 ms, p95 27-181 ms, worst 32-251 ms |
-| line at rest, default config | `7EA8FF`, 3.1 pt |
-| light outside it, of 255, in 1 pt steps from the line outwards | 36 44 37 33 27 22 18 14 9 5 3 2 0 |
-| flash | 3-5 blinks in 117-200 ms, line 4.7-4.8 pt |
-| line with effect off, `FF2D95`, 8 pt | `FF2C95`, 7.8 pt |
-| light outside it, the same way | 72 44 50 47 45 44 41 39 38 35 32 31 29 27 26 20 |
-| pets, `pet-lap-seconds = 4` | one lap in 3.97-4.00 s, the ghost 30-31 pt behind chomp, 31-32 frames a second |
-| CPU of halo at rest, default config | 0.7-1.5% of a core |
-| CPU of halo with pets | 8.2-12.5% of a core |
+| drag: how long after the window the ring reached a position | median 12-16 ms, p95 45-204 ms, worst 66-266 ms |
+| line at rest, default config | `7AA2F7`, 3.2 pt |
+| light outside it, of 255, in 1 pt steps from the line outwards | 46 41 37 32 27 22 18 14 9 6 4 2 1 0 |
+| flash | 4-5 blinks in 117-167 ms, line 4.8 pt |
+| line with effect off, `FF2D95`, 8 pt | `FF2C95`, 8.0 pt |
+| light outside it, the same way | 50 49 48 48 45 43 41 39 37 35 33 31 29 27 25 23 |
+| pets, `pet-lap-seconds = 4` | one lap in 3.99-4.01 s, the ghost 32 pt behind chomp, 30-32 frames a second |
+| CPU of halo at rest, default config | 0.6% of a core |
+| CPU of halo with pets | 6.6-7.1% of a core |
 
 The first value of each light row is the pixel next to the line.
+
+A loaded host fails this gate with nothing broken in halo. The same halo
+failed at load averages near 40 (two runs) and 78 (one run). Each of the
+three runs failed one or more of the legs that watch a flash. In one of them
+a flash stood still for 1.4 s, and in another the ring reached a position of
+the drag 1.6 s late. The legs for the line at rest and its light passed in
+each.
 
 The gate fails a halo that is broken on purpose. One build had seven parts
 broken, and the legs for the drag, the light, the reload in a flash, the
 hidden overlay, the square corner and the pets each failed. Its seventh
 part, a redraw clock that never stops, passed at 2.3% of a core, because a
 ring without its glow is cheap to draw. A halo with only that clock broken
-failed the CPU leg at 18.5% and passed every other one.
+failed the CPU leg at 18.5% and passed every other one. Both broken builds
+ran at 2x, where the pets took 8.2-12.5% of a core. At 1x, halo at rest took
+4.8-6.2% with that clock and 0.5-0.7% without it, and the leg allows 3.0% (one
+clone, two turns of each, 2026-12-23).
 
 ### Films of a gesture (wand-cast and wand, t-vpvg, 2026-12-22)
 
@@ -1018,9 +1028,9 @@ chosen number of milliseconds after a mark.
 - **The conditions are in the repo.** They are the fixture, the tables that a
   look adds to it, the strokes, the region, and an empty white TextEdit window
   under all of it, at the same frame in every run. The display is 1024x768
-  points. Its scale was 2 in all of these runs, and each `.film` file gives
-  it: two runs compare only at the same scale. The
-  particles, the ink splatter and the ink of the `splatoon` theme are random,
+  points at 1x (§The display), and each `.film` file gives the scale: two
+  runs compare only at the same scale. The times below were measured at 2x.
+  The particles, the ink splatter and the ink of the `splatoon` theme are random,
   and an animated look is caught at another phase in each run.
 - **A new look can make wand stand still.** The first stroke of a process
   still showed the start of the trail 0.6 s after the pointer had stopped, in
@@ -1045,6 +1055,42 @@ chosen number of milliseconds after a mark.
 To take the baseline again, set `branch` in a copy of each profile to the tag
 `v12.1.0` and verify that copy. It is the last release that draws all of
 these surfaces with AppKit.
+
+### The display: 1024x768 px at 1x (t-spxj, 2026-12-22)
+
+`verify.sh` and the bake set `--display 1024x768px --no-display-refit`. The
+guest then has a display of 1024x768 points at 1x, and a point is a pixel in
+every capture. Measured with Tart 2.30.6 in fresh clones of `capsule-base`,
+one for each row, on a host whose main screen is at 2x:
+
+| `--display` | display in the guest | capture |
+|---|---|---|
+| `1024x768` | 1024x768 points at 2x | 2048x1536 px |
+| `1024x768px` | 1024x768 points at 1x | 1024x768 px |
+| `2048x1536px` | 2048x1536 points at 1x, also after a reboot | 2048x1536 px |
+
+- **A size without a unit takes the scale of the host.** Its unit is points,
+  and tart builds the guest's display from `NSScreen.main` of the host at
+  each start (`graphicsDevice` in `Sources/tart/Platform/Darwin.swift`).
+  Clones of one base came up at 1x and at 2x on the same day (2026-12-09).
+  With `px`, tart reads no screen of the host and sets 72 pixels per inch.
+  That comes from tart's source: no clone was started on a host at 1x.
+- **No setting gives 2x on every host.** A display set in `px` offered the
+  guest no 2x mode at 1024x768 or at 2048x1536, not even with
+  `DisplayResolutionEnabled` in `com.apple.windowserver` and a reboot. What
+  1x costs is detail: a line of half a point, which a Mac at 2x draws one
+  pixel wide, has no pixel of its own in a capture.
+- **Clicks and AX frames are in points, but a frame can move with the
+  scale.** `wand` (v12.1.0) listed the same elements at 1x and at 2x in all
+  28 of its AX dumps. 20 dumps were equal. In the two of the labeled toolbar
+  the frames moved by up to 4 points, in the other six by 1.
+- **All 15 profiles pass at 1x** (2026-12-22 and 23). `wand` and `wand-cast`
+  ran wand v12.1.0, and the other 13 ran the last build of their app on this
+  Mac.
+- **2x does not break the row context menu.** wand v11.0.0 opened the tome,
+  opened the row context menu and deleted the row in 8 rounds out of 8 in one
+  clone at 2x, with a restart of wand before each round. In rounds 1 to 4 the
+  capture alert of §Keys into an app that takes key was in front.
 
 ### Still unproven
 

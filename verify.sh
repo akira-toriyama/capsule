@@ -24,8 +24,8 @@
 #      identity in the guest
 #   3. stage      — the ONLY thing the guest sees: a small directory
 #      holding the bundle + fixture, shared :ro over virtiofs
-#   4. clone/run  — APFS copy-on-write clone, --no-graphics, pinned
-#      1024x768 (display-refit would silently move every coordinate)
+#   4. clone/run  — APFS copy-on-write clone, --no-graphics, its display
+#      pinned to 1024x768 px at 1x (docs/design.md §The display)
 #   5. drive      — profiles/<x>.toml names a drivers/<x>.sh that gets
 #      sourced and must define `drive`; it runs on the HOST and talks
 #      to the guest through the helpers below (guest stays
@@ -229,9 +229,11 @@ tart delete "$VM" 2>/dev/null || true     # a stale clone from a crashed run
 say "cloning $BASE -> $VM (APFS copy-on-write)"
 tart clone "$BASE" "$VM"
 trap cleanup EXIT
-# --display ALONE is not enough: display-refit lets the guest resize
-# itself and every click coordinate silently shifts (2026-08-03).
-tart set "$VM" --display 1024x768 --no-display-refit
+# Both parts are load-bearing. Without `px` the unit is points, and tart
+# gives the guest the scale of the host's main screen. Without
+# --no-display-refit the guest can resize itself, and every click
+# coordinate silently shifts (2026-08-03).
+tart set "$VM" --display 1024x768px --no-display-refit
 
 start_vm() {
   tart run "$VM" --no-graphics --dir="capsule:$STAGE:ro" >"$RUNLOG" 2>&1 &
@@ -425,7 +427,7 @@ ax_dump() { # ax_dump <app> <artifact-name> -> $ART/<name>.txt
 # A fresh clone answers AX ~25 s before it composites a desktop, and an
 # idle framebuffer keeps serving the BOOT SPLASH to a capture that
 # otherwise looks successful (measured 2026-08-03: 22 KB splash vs
-# >150 KB composited desktop, at the pinned 1024x768; 2026-09-05: a
+# >150 KB composited desktop, at 1024x768 px; 2026-09-05: a
 # full-screen near-black overlay — facet's grid / rail — composites to
 # 84-85 KB, so the floor sits between the splash and that). Retry until
 # the frame is a composited one; a still-uncomposited frame costs a

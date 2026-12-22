@@ -19,14 +19,10 @@
 # `peekaboo permissions status` — no blind click sequences. On failure
 # a screenshot lands in artifacts/ for diagnosis.
 #
-# Coordinates are in the 1024x768 POINT space of the deterministic tart
-# display, in the FRESH-IMAGE state (consent lists empty except what
-# this script registers). The VNC framebuffer may be served at 1x
-# (1024x768) or 2x (2048x1536) depending on how the VM last configured
-# its display — both were observed on the same base — so the actual
-# scale is measured from a capture at startup and every click is
-# multiplied by it. Re-measure the point coords if macOS moves the
-# Privacy & Security layout.
+# Coordinates are pixels of the VNC framebuffer, in the FRESH-IMAGE state
+# (consent lists empty except what this script registers). The display is
+# pinned to 1024x768 px at 1x, so a pixel is a point. Re-measure the
+# coordinates if macOS moves the Privacy & Security layout.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -48,11 +44,13 @@ VNCDO="${CAPSULE_VNCDO:-$(command -v vncdo || true)}"
 
 mkdir -p artifacts
 
-# Every capsule coordinate assumes the deterministic 1024x768 display.
-# `--display` ALONE IS NOT ENOUGH: display-refit lets the guest resize
-# itself to the viewer (observed 2026-08-03 — `tart get` reported
-# 1024x768 while the VNC framebuffer served 1280px wide). Pin both.
-tart set "$IMG" --display 1024x768 --no-display-refit
+# Every capsule coordinate assumes this display. `--display` ALONE IS NOT
+# ENOUGH: display-refit lets the guest resize itself to the viewer (observed
+# 2026-08-03 — `tart get` reported 1024x768 while the VNC framebuffer served
+# 1280px wide). Nor is a size without `px`: its scale is the one of the
+# host's main screen (docs/design.md §The display). The image keeps the
+# setting, and so does every clone of it.
+tart set "$IMG" --display 1024x768px --no-display-refit
 
 RUNLOG="$(mktemp -t capsule-consent)"
 tart run "$IMG" --no-graphics --vnc-experimental >"$RUNLOG" 2>&1 &
@@ -82,36 +80,30 @@ vncc() { "$VNCDO" -s "127.0.0.1::${VNC_PORT}" -p "$VNC_PASS" "$@" 2>/dev/null; }
 # --delay (global option) must precede -s/-p in some vncdotool versions.
 vncslow() { "$VNCDO" --delay 120 -s "127.0.0.1::${VNC_PORT}" -p "$VNC_PASS" "$@" 2>/dev/null; }
 
-# Measure the framebuffer scale (1x or 2x of the 1024x768 point space) —
-# clicking with the wrong scale lands on the wallpaper and hides every
-# window (Tahoe's click-wallpaper-to-show-desktop trap).
-# The width is not stable from the first frame: an early-boot capture
+# Wait for the pinned framebuffer. A click on any other size lands on the
+# wallpaper and hides every window (Tahoe's click-wallpaper-to-show-desktop
+# trap). The width is not stable from the first frame: an early-boot capture
 # can report 1280px and only settle to the pinned geometry seconds later
 # (observed 2026-08-03), so probe until it settles rather than aborting
-# on the first sample. A width that NEVER settles is the real
-# display-refit drift and must still abort — every click below would
-# land at the wrong scale.
-SCALE_PROBE="$(mktemp -t capsule-scale).png"
+# on the first sample. A width that NEVER settles means that the pin does
+# not hold, and must still abort.
+FB_PROBE="$(mktemp -t capsule-fb).png"
 FB_W=""
 for _ in $(seq 1 20); do
-  vncc capture "$SCALE_PROBE" || true
-  FB_W="$(sips -g pixelWidth "$SCALE_PROBE" 2>/dev/null | awk '/pixelWidth/{print $2}')"
-  [ -n "$FB_W" ] && [ $(( FB_W % 1024 )) -eq 0 ] && break
+  vncc capture "$FB_PROBE" || true
+  FB_W="$(sips -g pixelWidth "$FB_PROBE" 2>/dev/null | awk '/pixelWidth/{print $2}')"
+  [ "$FB_W" = 1024 ] && break
   echo "consent: framebuffer ${FB_W:-?}px — waiting for the pinned 1024x768 geometry"
   sleep 3
 done
-rm -f "$SCALE_PROBE"
+rm -f "$FB_PROBE"
 [ -n "$FB_W" ] || { echo "consent: could not measure VNC framebuffer" >&2; exit 1; }
-if [ $(( FB_W % 1024 )) -ne 0 ]; then
-  echo "consent: framebuffer ${FB_W}px is not a 1024x768 multiple — display drifted; aborting" >&2
-  exit 1
-fi
-SCALE=$(( FB_W / 1024 ))
-echo "consent: VNC framebuffer ${FB_W}px wide -> ${SCALE}x scale"
-click_at() { vncc move $(( $1 * SCALE )) $(( $2 * SCALE )) click 1; }
+[ "$FB_W" = 1024 ] || {
+  echo "consent: framebuffer ${FB_W}px is not the pinned 1024px — aborting" >&2; exit 1; }
+click_at() { vncc move "$1" "$2" click 1; }
 
 # Two observed failure modes make fixed sleeps unusable, so every click
-# is gated on pixel probes of the 1024x768 point space:
+# is gated on pixel probes:
 #   - the privacy panes render their rows SECONDS after the window opens
 #     (an early click hits empty pane, then the blind password typing
 #     goes nowhere);
@@ -124,8 +116,8 @@ click_at() { vncc move $(( $1 * SCALE )) $(( $2 * SCALE )) click 1; }
 # cannot be used as its own readiness probe.
 PYBIN="$(dirname "$VNCDO")/python3"
 [ -x "$PYBIN" ] || PYBIN="python3"
-pixel_at() { # pixel_at <png> <x-pt> <y-pt> -> "R,G,B"
-  "$PYBIN" - "$1" "$(( $2 * SCALE ))" "$(( $3 * SCALE ))" <<'PY' 2>/dev/null
+pixel_at() { # pixel_at <png> <x> <y> -> "R,G,B"
+  "$PYBIN" - "$1" "$2" "$3" <<'PY' 2>/dev/null
 import sys
 from PIL import Image
 p, x, y = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
