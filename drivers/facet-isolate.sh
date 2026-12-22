@@ -7,12 +7,12 @@
 # Everything below runs on the HOST through verify.sh's helpers.
 #
 # Three facts, in dependency order:
-#   1. config-proof   — `--view tree` renders the isolate desktop's
+#   1. config-proof   — `view --open tree` renders the isolate desktop's
 #      synthesized section under the fixture's label (the AX dump reads
 #      `MATCHED · ISOLATE`, measured 2026-09-05), so facet loaded THIS
 #      config as an isolate desktop (a dropped isolate table would fall
 #      back to five unnamed workspaces and never refuse anything).
-#   2. refusal-proof  — `--view grid` and `--view rail` each log
+#   2. refusal-proof  — `view --open grid` and `view --open rail` each log
 #      `error: <view> view is not available on an isolate desktop (tree
 #      only)` (FacetCore/IsolateDesktopGate.viewRefusal). The client
 #      exits 0 either way, so the LOG is the witness, not the exit code.
@@ -25,7 +25,7 @@ drive() {
 
   local ok=""
   for _ in $(seq 1 10); do
-    vm "$GUEST_APP/Contents/MacOS/facet" --view tree
+    vm "$GUEST_APP/Contents/MacOS/facet" view --open tree
     ax_wait facet tree-ax 1 -i "Isolate" && { ok=1; break; }
   done
   if [ -z "$ok" ]; then
@@ -37,7 +37,7 @@ drive() {
 
   local view
   for view in grid rail; do
-    vm "$GUEST_APP/Contents/MacOS/facet" --view "$view"
+    vm "$GUEST_APP/Contents/MacOS/facet" view --open "$view"
     sleep 2
   done
   app_log >"$ART/app.log"

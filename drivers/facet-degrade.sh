@@ -36,11 +36,11 @@ seed_windows() {
   sleep 3
 }
 
-# summon_tree <artifact-name> — `--view tree` is fire-and-forget over the
+# summon_tree <artifact-name> — `view --open tree` is fire-and-forget over the
 # DNC, so re-send it each round rather than trusting the first post.
 summon_tree() {
   for _ in $(seq 1 10); do
-    vm "$GUEST_APP/Contents/MacOS/facet" --view tree
+    vm "$GUEST_APP/Contents/MacOS/facet" view --open tree
     ax_wait facet "$1" 1 -i "workspace" && return 0
   done
   return 1

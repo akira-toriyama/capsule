@@ -38,22 +38,22 @@
 # IME (Japanese conversion) is not driven here: the guest has no input
 # method to compose with. The kit's own tests pin that (sill#245).
 
-# summon_tree — `--view tree` is fire-and-forget over the DNC; re-send it.
+# summon_tree — `view --open tree` is fire-and-forget over the DNC; re-send it.
 summon_tree() {
   for _ in $(seq 1 10); do
-    vm "$GUEST_APP/Contents/MacOS/facet" --view tree
+    vm "$GUEST_APP/Contents/MacOS/facet" view --open tree
     ax_wait facet tree-ax 1 -i "Alpha" && return 0
   done
   return 1
 }
 
-# take_key — re-send `--view tree` (idempotent; it re-keys the tree) and
+# take_key — re-send `view --open tree` (idempotent; it re-keys the tree) and
 # confirm from the FACET_DEBUG log that the tree holds key: its last
 # `panelKey` line is `gained`. A typed key then reaches facet, and a step
 # that fails after this is facet's failure, not a stolen focus.
 take_key() {
   for _ in $(seq 1 5); do
-    vm "$GUEST_APP/Contents/MacOS/facet" --view tree >/dev/null 2>&1
+    vm "$GUEST_APP/Contents/MacOS/facet" view --open tree >/dev/null 2>&1
     sleep 1
     app_log | grep 'panelKey ' | tail -1 | grep -q 'gained' && return 0
   done

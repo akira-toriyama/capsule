@@ -1,7 +1,7 @@
 # capsule profile: facet — grid overlay env-proof. `make verify
 # PROFILE=facet-grid`. The tree profile (facet.toml) proves the SwiftUI
 # tree; this one proves the grid migration (facet #456) renders the same
-# fixture through the same server, summoned with `--view grid`.
+# fixture through the same server, summoned with `view --open grid`.
 #
 # Style: taplo's default (one space around `=`, comments on their own
 # line). The fleet's taplo CI enforces it.

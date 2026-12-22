@@ -1,7 +1,7 @@
 # capsule profile: facet — rail overlay env-proof. `make verify
 # PROFILE=facet-rail`. The tree profile (facet.toml) proves the SwiftUI
 # tree; this one proves the rail migration (facet #457) renders the same
-# fixture through the same server, summoned with `--view rail`.
+# fixture through the same server, summoned with `view --open rail`.
 #
 # Style: taplo's default (one space around `=`, comments on their own
 # line). The fleet's taplo CI enforces it.

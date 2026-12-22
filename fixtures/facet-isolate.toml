@@ -2,7 +2,7 @@
 #
 # Desktop 1 (the VM's only mac desktop) is typed `isolate`: an always-on
 # match-driven desktop with no sections and no sub-workspaces. facet
-# refuses `--view grid` / `--view rail` on it (no fixed thumbnail to draw,
+# refuses `view --open grid` / `view --open rail` on it (no fixed thumbnail to draw,
 # tree only) — the refusal is the gate, so the fixture must make desktop 1
 # unmistakably an isolate desktop. `match` is REQUIRED: an isolate table
 # without one is schema-perfect and discarded whole, which would silently

@@ -22,13 +22,13 @@ drive() {
   launch_and_wait "/Contents/MacOS/facet" "facet server" "refresh fetched" || return 1
   app_log >"$ART/app.log"
 
-  # Client mode posts over the DNC and exits 0 even with no listener, so
-  # the summon itself proves nothing — the AX assert below does. It is
-  # also FIRE-AND-FORGET: a post that lands before the server has
+  # Client mode exits 0 once a server runs and the command is posted over
+  # the DNC, so the summon itself proves nothing — the AX assert below
+  # does. It is also FIRE-AND-FORGET: a post that lands before the server has
   # registered its observer is dropped on the floor with no error, and a
   # loaded host makes that window wide (measured 2026-08-11: a run whose
   # app.log carried no `dnc cmd=view:tree` line at all, so the tree was
-  # never asked to open — the assert then blamed rendering). `--view` is
+  # never asked to open — the assert then blamed rendering). `view --open` is
   # documented idempotent, so the poll re-sends it each round rather
   # than trusting the first one.
   #
@@ -40,7 +40,7 @@ drive() {
   # asserts match case-insensitively rather than encoding the styling.
   local ok=""
   for _ in $(seq 1 10); do
-    vm "$GUEST_APP/Contents/MacOS/facet" --view tree
+    vm "$GUEST_APP/Contents/MacOS/facet" view --open tree
     ax_wait facet tree-ax 1 -i "Alpha" && { ok=1; break; }
   done
   if [ -z "$ok" ]; then
