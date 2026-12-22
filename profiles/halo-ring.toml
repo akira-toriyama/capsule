@@ -1,0 +1,40 @@
+# capsule profile: halo-ring — what halo's ring looks like and how it
+# moves. The `halo` profile turns every light and motion off and gates on
+# the overlay's frame; this one gates on the pixels and the timing: the hug
+# through a drag, the line and its light, the focus flash (also across a hot
+# reload), the ring going and coming back, the pets, and the CPU at rest.
+#
+# It is the yardstick for the ring's move onto sill's parts: it was green on
+# the AppKit ring first (halo 4694c08), and it knows nothing of how the ring
+# is drawn.
+#
+# Style: taplo's default (one space around `=`, comments on their own
+# line). The fleet's taplo CI enforces it.
+
+name = "halo-ring"
+
+# The loop builds a DETACHED worktree of this repo at `branch` (under
+# ~/.tart/capsule-work/halo-ring), never touching the live checkout.
+worktree = "/Volumes/workspace/github.com/akira-toriyama/halo"
+branch = "main"
+
+# main pins released tags only (Package.resolved).
+patched-deps = []
+
+# Host build: package.sh, signed ad-hoc, as in profiles/halo.toml.
+build = "CODESIGN_ID=- ./package.sh"
+app = "Halo.app"
+
+# The ring of a user with no config, but for the shake. The driver saves its
+# other configs over it: this file plus a few keys.
+fixture = "fixtures/halo-ring.toml"
+fixture-dest = ".config/halo/config.toml"
+
+# HALO_DEBUG mirrors /tmp/halo.log to stderr -> /tmp/capsule-app.log.
+launch-env = ["HALO_DEBUG=1"]
+
+# Needs the Screen Recording grant for the gate itself, not only for the
+# bonus picture: the driver samples halo's windows with ScreenCaptureKit.
+verify-tier = "screenshot"
+
+driver = "drivers/halo-ring.sh"

@@ -1,0 +1,13 @@
+# capsule gate fixture — halo's ring on halo's own defaults.
+#
+# [border] and [pets] are absent on purpose: the defaults are part of what
+# the driver checks (neon, glow, 3 pt, corner 10, no pets), and a default
+# that changes with the drawing code must not hide behind a value set here.
+# The driver appends such tables itself for the legs that need them, so this
+# file must not open one of them.
+#
+# The shake is off because it moves the window that the driver measures the
+# ring against.
+
+[shake]
+shake = false
