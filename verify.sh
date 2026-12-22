@@ -113,6 +113,12 @@ if [ "${CAPSULE_NO_BUILD:-}" != "1" ]; then
   # Uncommitted work in $WORKTREE is deliberately NOT verified: the run
   # must be reproducible from a commit. Commit, then verify.
 
+  # The build takes the caller's toolchain (xcode-select, DEVELOPER_DIR).
+  # The loop records it and does not pin it. A failing command here goes
+  # into the record and leaves the verdict to the build.
+  (cd "$WORK" && bash -xc 'xcode-select -p; swift --version; xcrun --show-sdk-version') \
+    >"$ART/toolchain.txt" 2>&1 || true
+
   # SwiftPM local-path overrides for unreleased dependencies. `edit`
   # state is STICKY — it lives in the build worktree, so a dependency
   # would keep being overridden after the profile stopped asking for it,
@@ -138,7 +144,7 @@ if [ "${CAPSULE_NO_BUILD:-}" != "1" ]; then
   done < <(pfa '.["patched-deps"]')
 
   (cd "$WORK" && bash -c "$BUILD") >"$ART/build.log" 2>&1 \
-    || { echo "verify: build failed (see $ART/build.log)" >&2; exit 1; }
+    || { echo "verify: build failed (see $ART/build.log, toolchain in $ART/toolchain.txt)" >&2; exit 1; }
 else
   say "CAPSULE_NO_BUILD=1 — reusing the last build in $WORK"
 fi

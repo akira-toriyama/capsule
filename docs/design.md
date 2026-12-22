@@ -352,6 +352,13 @@ silently swapped the binary under a running acceptance test), and it
 would have been reintroduced by a `git checkout` in the shared tree.
 The cost is that **uncommitted work is not verified** — commit first.
 
+**The build uses the host's selected toolchain, and the run records
+it.** Before each build the loop writes the output of `xcode-select -p`,
+`swift --version` and `xcrun --show-sdk-version` to
+`artifacts/<x>/toolchain.txt`. It does not pin the toolchain. A
+`CAPSULE_NO_BUILD=1` run writes no such file, because it does not know
+what built the bundle it reuses.
+
 ### Verified this run (each one changed the code)
 
 - **An app started as a child of the SSH session inherits the
