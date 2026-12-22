@@ -106,7 +106,7 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 | path | what |
 |---|---|
 | `packer/base.pkr.hcl` | recipe that bakes the shared core into an image |
-| `provision/` | provision steps (1024×768 display, TCC bake-by-consent, a last login that leaves only Finder to reopen, optional CLT) |
+| `provision/` | provision steps (1024×768 display, TCC bake-by-consent, a last login that leaves only Finder to reopen) |
 | `helpers/click.swift` | middle- / right-click via CGEvent, waiting until the window server takes each event — peekaboo has no middle button; `verify.sh` compiles it each run and ships it over the share |
 | `helpers/ax-dump.swift` | raw AX-tree walker — peekaboo's inspect-ui is blind to SwiftUI subtrees |
 | `profiles/` | per-app manifests: what to build, what the guest needs, which driver |
