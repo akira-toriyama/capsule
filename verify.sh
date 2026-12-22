@@ -273,7 +273,12 @@ KEY="$HOME/.tart/capsule-ssh/id_ed25519"
   echo "        machine's ~/.tart/capsule-ssh/ here (docs/design.md §Bootstrapping)" >&2
   exit 3; }
 SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
-          -o LogLevel=ERROR -o ConnectTimeout=5)
+          -o LogLevel=ERROR -o ConnectTimeout=5
+          -o ServerAliveInterval=10 -o ServerAliveCountMax=6)
+# ConnectTimeout covers only the start of a connection. Without the
+# ServerAlive pair, an ssh whose connection had died in the guest hung for
+# 9 minutes (t-shsj); with it, ssh gives up after about a minute without an
+# answer. The minute is for a loaded host, where the whole guest stalls.
 
 # The loop exits once an ssh command has run in the guest, and the
 # post-loop guard checks that same fact (t-gsen). An open port 22 was
@@ -309,8 +314,28 @@ AXDUMP="/Users/admin/capsule-helpers/capsule-ax-dump"
 q() { local a out=""; for a in "$@"; do out+="$(printf '%q' "$a") "; done; printf '%s' "$out"; }
 # vm  — run an argv in the guest with host-side quoting preserved.
 # vmsh — run a raw shell snippet in the guest (pipelines, redirection).
-vm()   { ssh "${SSH_OPTS[@]}" "admin@$IP" "$(q "$@")"; }
-vmsh() { ssh "${SSH_OPTS[@]}" "admin@$IP" "$1"; }
+vm()   { guest_ssh "$(q "$@")"; }
+vmsh() { guest_ssh "$1"; }
+# Exit 255 means that ssh itself failed, so it is said and counted: a driver
+# only sees a step that failed, and would report it as the app's. The command
+# is never sent again, because the guest may have run it already. fd 3 is the
+# loop's stderr, since most callers silence or capture their own; the count
+# is a file, since many callers are subshells.
+# The `exit $?` keeps the guest's shell as the command's parent. Without it
+# the shell execs the command, and ssh answers 255 for one that a signal
+# killed too: a crashed app would read as a dropped connection.
+exec 3>&2
+SSH_DROPS="$ART/ssh-drops.log"
+guest_ssh() {
+  local rc=0 cmd
+  ssh "${SSH_OPTS[@]}" "admin@$IP" "$1"$'\nexit $?' || rc=$?
+  if [ "$rc" = 255 ]; then
+    cmd="${1//$'\n'/ }"
+    printf '%s %s\n' "$(date +%T)" "$cmd" >>"$SSH_DROPS"
+    say "lab: ssh to the clone dropped (exit 255): ${cmd:0:100}" >&3
+  fi
+  return "$rc"
+}
 # A copy is retried when scp itself failed (exit 255): two of four perch
 # runs died on the fixture copy with "scp: Connection closed" while
 # another session's VM was up (t-hx78; cause unmeasured). Copying the
@@ -571,5 +596,7 @@ if [ "$VERDICT" = "0" ]; then
   say "PASS — $NAME verified in a fresh clone (artifacts: $ART/)"
 else
   say "FAIL — $NAME (artifacts: $ART/)" >&2
+  [ ! -s "$SSH_DROPS" ] \
+    || say "lab: ssh to the clone dropped $(grep -c . "$SSH_DROPS") time(s) in this run ($SSH_DROPS) — suspect the clone before $NAME" >&2
 fi
 exit "$VERDICT"
