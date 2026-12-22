@@ -82,6 +82,7 @@ windows, nothing typed by hand.
 | `facet-shell` | AX geometry + log: the tree takes key; the pets window rides the panel +24 pt and outlives deactivation; a band drag moves a passive panel, a double-click restores `[tree]`, a right-click ▸ Search opens the field; the hover preview and the DnD prediction overlays appear and go; row clicks focus their windows (same app too) |
 | `sill-prism` | AX labels: the gallery shows the fixture theme + WidgetPage chrome |
 | `halo` | AX geometry: the ring hugs Calculator at +48/+48; an atomic-replace save moves it off Calculator, an in-place save brings it back, one reload each |
+| `halo-ring` | the ring's own pixels and timing: it follows a drag and hugs after it, the default line and its light, the focus flash (also across a hot reload), the ring going and coming back, effect off with glow, the pets' lap, and the CPU at rest |
 | `perch` | the app's own AX reader, a DNC round trip in the log, and the running daemon's hot reload: an atomic-replace save and an in-place save, one reload each |
 | `glance` | AX labels: the titled panel shows the fixture rendered as Markdown, the HUD panel shows it as it is; Calculator keeps the front under both, and a click on it ends the process |
 | `chord` | the daemon's query socket (`verify-tier = "daemon"`) |
@@ -90,6 +91,8 @@ A profile's `verify-tier` names the gate class: `ax` (the AX dump
 alone), `screenshot` (AX gate plus a bonus pixel artifact — Screen
 Recording re-confirms ~monthly, so pixels never fail a run), or
 `daemon` (no AX surface at all; the app's own control channel gates).
+`halo-ring` is the one profile whose gate is pixels: it fails when the
+Screen Recording grant is gone, and a re-bake renews the grant.
 
 **The app inherits the ssh-context Accessibility grant**, even when it
 is signed ad-hoc, so there is no per-app TCC bake and no signing
@@ -109,6 +112,7 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 | `provision/` | provision steps (1024×768 display, TCC bake-by-consent, a last login that leaves only Finder to reopen) |
 | `helpers/click.swift` | middle- / right-click via CGEvent, waiting until the window server takes each event — peekaboo has no middle button; `verify.sh` compiles it each run and ships it over the share |
 | `helpers/ax-dump.swift` | raw AX-tree walker — peekaboo's inspect-ui is blind to SwiftUI subtrees |
+| `helpers/window-watch.swift` | samples one app's own pixels up to 60 times a second, and follows a window and its overlay through a drag; `drivers/halo-ring.sh` compiles it each run |
 | `profiles/` | per-app manifests: what to build, what the guest needs, which driver |
 | `drivers/` | per-app drive+assert scripts; each defines `drive()` |
 | `fixtures/` | config fixtures for acceptance runs (for glance, the text it gets on stdin) |
@@ -119,6 +123,6 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 Host: `tart` 2.30+ on an Apple-silicon Mac (macOS 15+), `peekaboo`
 (screenshots + permission checks), `yq` + `jq` (profiles and JSON are
 parsed host-side so the guest stays toolchain-free), `swiftc` (Xcode or the
-Command Line Tools; `verify.sh` compiles `capsule-click` each run). Baking additionally needs
+Command Line Tools; the helpers that ride the share are compiled each run). Baking additionally needs
 `packer` and `vncdotool` + `pillow` in a venv at `~/.tart/capsule-venv`
 (override with `CAPSULE_VNCDO`).

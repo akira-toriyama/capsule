@@ -611,6 +611,7 @@ when there is nothing to read":
 | custom-drawn, real NSWindow | AX **geometry**: the overlay window's frame math | halo (hug = target +48/+48, glowPad constant) |
 | pixels out, AX reader in | run the app's OWN reader as the gate | perch (`ax --dump` enumerates the frontmost app) |
 | fully headless daemon | the app's own control channel + log | chord (query socket: ax_granted, binding counts) |
+| light and motion on an overlay | the overlay's pixels and frames, sampled in the guest by `capsule-watch` | halo-ring (§Pixels and motion as a gate) |
 
 Facts the batch measured, each a first data point:
 
@@ -930,6 +931,62 @@ perch, facet-isolate), all of which passed.
 | sill-prism | sill e55a974 | PASS |
 | facet, facet-grid, facet-rail, facet-isolate, facet-degrade, facet-edit | facet 075793b | PASS each |
 | facet-shell | facet 075793b | FAIL at 4b only: the DnD prediction veil stays after the drop, facet main's bug that facet t-yv9m fixes (its run 4 on main failed the same step alone) |
+
+### Pixels and motion as a gate (halo-ring, t-shsj, 2026-12-22)
+
+`halo-ring` checks what halo draws and when. A screenshot over ssh cannot:
+the focus flash lasts 167 ms. `helpers/window-watch.swift`
+(`capsule-watch`) runs in the guest. `pixels` records chosen points of the
+display with ScreenCaptureKit, and `frames` polls the window list for a
+window and its overlay.
+
+- **Capture one app's windows, not the screen.** A display filter that
+  includes only halo's process gives the ring on black. The wallpaper and
+  the window under the ring never reach a sample, and a translucent pixel
+  reads as its colour times its alpha. The filter names the app, so an
+  overlay that is ordered out and in again stays in the recording.
+- **One click on Allow ends the capture alert for the clone.** The alert of
+  §Keys into an app that takes key came 5-20 s after the first capture.
+  After the click it did not come back in 7 min and 18 further captures in
+  the same VM. The driver takes one capture first, waits for the alert and
+  answers it. The alert does not move halo's ring: halo logged the app
+  switch and stayed on its window.
+- **A new frame is not a repaint.** ScreenCaptureKit delivered up to 60
+  `.complete` frames a second while no sample changed. `capsule-watch`
+  prints a line only when a sample changed, and the driver measures the cost
+  of a ring at rest as CPU time.
+- **Measure a line by its coverage, not by its full pixels.** The edges of
+  the same 3 pt line fell differently on the pixel grid around Calculator
+  and around TextEdit. The driver adds up how much of the line each pixel
+  holds.
+- **A helper rebuilt on the share can stay old in a running guest.** In a VM
+  kept with `CAPSULE_KEEP=1`, the guest ran the first build of
+  `capsule-watch` after the host had replaced the file, twice. A fresh clone
+  has no such copy.
+
+The AppKit ring on this gate, the baseline for its move onto sill's parts:
+halo 4694c08 with sill 10.4.0, in four fresh clones.
+
+| what | measured |
+|---|---|
+| drag: how long after the window the ring reached a position | median 10-25 ms, p95 27-181 ms, worst 32-251 ms |
+| line at rest, default config | `7EA8FF`, 3.1 pt |
+| light outside it, of 255, in 1 pt steps from the line outwards | 36 44 37 33 27 22 18 14 9 5 3 2 0 |
+| flash | 3-5 blinks in 117-200 ms, line 4.7-4.8 pt |
+| line with effect off, `FF2D95`, 8 pt | `FF2C95`, 7.8 pt |
+| light outside it, the same way | 72 44 50 47 45 44 41 39 38 35 32 31 29 27 26 20 |
+| pets, `pet-lap-seconds = 4` | one lap in 3.97-4.00 s, the ghost 30-31 pt behind chomp, 31-32 frames a second |
+| CPU of halo at rest, default config | 0.7-1.5% of a core |
+| CPU of halo with pets | 8.2-12.5% of a core |
+
+The first value of each light row is the pixel next to the line.
+
+The gate fails a halo that is broken on purpose. One build had seven parts
+broken, and the legs for the drag, the light, the reload in a flash, the
+hidden overlay, the square corner and the pets each failed. Its seventh
+part, a redraw clock that never stops, passed at 2.3% of a core, because a
+ring without its glow is cheap to draw. A halo with only that clock broken
+failed the CPU leg at 18.5% and passed every other one.
 
 ### Still unproven
 
