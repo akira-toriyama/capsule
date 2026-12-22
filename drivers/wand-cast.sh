@@ -28,11 +28,21 @@ DOWN="$FROM $CORNER" DOWN_RIGHT="$FROM $CORNER $END"
 # The same shape by a shaky hand, for the trail that a turn straightens.
 SHAKY="400,300 414,350 394,400 460,410 520,392"
 
-EXPECTED=""
+EXPECTED="" STROKES=0
+
+# recognised <pattern|-> — note which rule the stroke just drawn has to fire
+# (- for none), and wait until wand has read the stroke to its end. A config
+# save that reaches wand before the release does cancels the stroke.
+recognised() {
+  STROKES=$((STROKES + 1))
+  [ "$1" = - ] || EXPECTED+="$1 com.apple.TextEdit"$'\n'
+  vmsh "for i in \$(seq 100); do
+          [ \$(grep -c 'controller: recognised' /tmp/capsule-app.log) -ge $STROKES ] && exit 0; sleep 0.1
+        done; exit 1" || fail "wand did not recognise stroke $STROKES within 10 s of its release"
+}
 
 # look <name> <tables> <stroke> <pattern|-> <hold-seconds> <mark>+<ms>… — save
-# the fixture plus <tables>, draw the stroke, film it, and note which rule it
-# has to fire (- for none).
+# the fixture plus <tables>, draw the stroke and film it.
 #
 # wand can stand still for half a second in the middle of a stroke, and a film
 # of that shows another moment than its names say. So a hold whose picture is
@@ -41,8 +51,8 @@ look() {
   local name="$1" tables="$2" stroke="$3" pattern="$4" hold="$5" take; shift 5
   { cat "$FIXTURE"; printf '\n%s\n' "$tables"; } | reconfig 'controller: reload \(' || return 1
   for take in 1 2 3; do
-    [ "$pattern" = - ] || EXPECTED+="$pattern com.apple.TextEdit"$'\n'
     film "$name" "$REGION" "\"\$CLICK\" drag right $stroke hold=$hold" "$@" || return 1
+    recognised "$pattern" || return 1
     sed -nE 's/.*-hold([0-9]+)\.png .* drawn ([0-9]+) ms .*/\1 \2/p' "$ART/$name.film" \
       | awk '$2 > $1 { late = 1 } END { exit late }' && return 0
     say "$name: take $take stood still"
@@ -61,15 +71,15 @@ drive() {
 
   # The first stroke of a process takes over half a second to draw its cards,
   # and until then the trail stands still. So nobody films it.
-  vm "$CLICK" drag right $DOWN hold=1.5 >/dev/null || fail "capsule-click drag failed"
-  EXPECTED+="D com.apple.TextEdit"$'\n'
+  vm "$CLICK" drag right $DOWN hold=1.5 >/dev/null || { fail "capsule-click drag failed"; return 1; }
+  recognised D || return 1
 
   # --- the overlay on its defaults ------------------------------------------
   # Down shows the firing card and the two direction cards. Down-right is held
   # until it has settled, then released: the trail straightens, holds, fades.
   look cast-down "" "$DOWN" D 0.8 hold+600
   look cast-down-right "" "$DOWN_RIGHT" DR 0.8 hold+600 up+100 up+330 up+900
-  look cast-no-match $'[cast.overlay.no-match]\nkind = "game-over"' "$CORNER $FROM" - 1 hold+50 hold+400 hold+650
+  look cast-no-match $'[cast.overlay.no-match]\nkind = "game-over"' "$CORNER $FROM" - 0.7 hold+600
 
   # --- trail styles, colors and themes --------------------------------------
   local v

@@ -1014,6 +1014,10 @@ chosen number of milliseconds after a mark.
   the picture named `hold+300` had been drawn 232 ms before the hold. The
   `.film` file says how long before the pick each frame was drawn, and
   `wand-cast` takes a look again when a hold's picture is older than the hold.
+- **A release that the window server took may not have reached the app.** On a
+  busy Mac a config save overtook the release of the stroke before it: wand
+  logged `config swapped mid-stroke` and fired nothing. The driver waits for
+  the `recognised` line of each stroke before it saves the next config.
 - **The first drag session of a process is slow to appear.** The dragged row
   and the drop line were on screen 1.0 s after the pointer had stopped in the
   driver's DnD sort. In a clone where the pointer had rested on the row first
