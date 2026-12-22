@@ -85,7 +85,7 @@ windows, nothing typed by hand.
 | `halo` | AX geometry: the ring hugs Calculator at +48/+48; an atomic-replace save moves it off Calculator, an in-place save brings it back, one reload each |
 | `halo-ring` | the ring's own pixels and timing: it follows a drag and hugs after it, the default line and its light, the focus flash (also across a hot reload), the ring going and coming back, effect off with glow, the pets' lap, and the CPU at rest |
 | `perch` | the app's own AX reader, a DNC round trip in the log, and the running daemon's hot reload: an atomic-replace save and an in-place save, one reload each |
-| `glance` | AX labels: the titled panel shows the fixture rendered as Markdown, the HUD panel shows it as it is; Calculator keeps the front under both, and a click on it ends the process |
+| `glance` | AX labels, the panel's frame, the process: the titled panel shows the fixture rendered as Markdown and the HUD panel shows it as it is, both start at `--at` and are as high as their text; the wheel and the End key scroll; a click on Calculator, Esc, ⌘W, the close button and `--auto-close` each end the process, and `--sticky` outlives the click; Calculator keeps the front |
 | `chord` | the daemon's query socket (`verify-tier = "daemon"`) |
 
 A profile's `verify-tier` names the gate class: `ax` (the AX dump
@@ -113,7 +113,7 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 |---|---|
 | `packer/base.pkr.hcl` | recipe that bakes the shared core into an image |
 | `provision/` | provision steps (a display of 1024×768 px at 1x, TCC bake-by-consent, a last login that leaves only Finder to reopen) |
-| `helpers/click.swift` | a click or a drag with any mouse button via CGEvent, waiting until the window server takes each event — peekaboo has no middle button and drags with the left one only; `verify.sh` compiles it each run and ships it over the share |
+| `helpers/click.swift` | a click or a drag with any mouse button, a turn of the wheel, or a key with or without Command, via CGEvent, waiting until the window server takes each event — peekaboo has no middle button and drags with the left one only; `verify.sh` compiles it each run and ships it over the share |
 | `helpers/ax-dump.swift` | raw AX-tree walker — peekaboo's inspect-ui is blind to SwiftUI subtrees |
 | `helpers/window-watch.swift` | samples one app's own pixels up to 60 times a second, follows a window and its overlay through a drag, and films a region of the screen around marked moments; the profiles that use it compile it each run |
 | `profiles/` | per-app manifests: what to build, what the guest needs, which driver |
