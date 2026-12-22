@@ -1023,9 +1023,8 @@ chosen number of milliseconds after a mark.
   the middle of a stroke, and wand dropped it (`stroke aborted by
   tap-disable`). The driver draws that stroke again.
 - **The first drag session of a process is slow to appear.** The dragged row
-  and the drop line were on screen 1.0 s after the pointer had stopped in the
-  driver's DnD sort. In a clone where the pointer had rested on the row first
-  they took 0.3 s. The driver holds for 2 s.
+  and the drop line were on screen 0.4 s (v12.1.0) and 0.7 s (main, 823a44a)
+  after the pointer had stopped in the driver's DnD sort. It holds for 2 s.
 - **Two clones can run at once.** `wand` and `wand-cast` are two profiles, so
   each has its own build directory, clone and artifacts.
 

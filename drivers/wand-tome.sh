@@ -52,11 +52,12 @@ tome_config() {
 # look <name> <keys of [tome]> <tables> <guest-snippet> <mark>+<ms>… — that
 # config, a fresh panel, the snippet 0.4 s after the click that opened it, the
 # film, and $ART/<name>.txt with the AX dump of what is open then. The click's
-# marks are down and up. The panel is closed again.
+# marks are down and up: its hold is dropped, because a film keeps the first
+# mark of a name and the snippet may drag too. The panel is closed again.
 look() {
   local name="$1" keys="$2" tables="$3" snippet="$4"; shift 4
   tome_config "$keys" "$tables" || return 1
-  film "$name" "$REGION" "\"\$CLICK\" drag middle $AT; sleep 0.4; $snippet" "$@"
+  film "$name" "$REGION" "\"\$CLICK\" drag middle $AT | grep -v hold; sleep 0.4; $snippet" "$@"
   ax_dump Wand "$name" || fail "$name: capsule-ax-dump Wand failed (see $ART/$name.err)"
   click $AWAY left
 }
