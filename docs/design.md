@@ -1008,7 +1008,9 @@ hidden overlay, the square corner and the pets each failed. Its seventh
 part, a redraw clock that never stops, passed at 2.3% of a core, because a
 ring without its glow is cheap to draw. A halo with only that clock broken
 failed the CPU leg at 18.5% and passed every other one. Both broken builds
-ran at 2x, where the pets took 8.2-12.5% of a core.
+ran at 2x, where the pets took 8.2-12.5% of a core. At 1x, halo at rest took
+4.8-6.2% with that clock and 0.5-0.7% without it, and the leg allows 3.0% (one
+clone, two turns of each, 2026-12-23).
 
 ### Films of a gesture (wand-cast and wand, t-vpvg, 2026-12-22)
 

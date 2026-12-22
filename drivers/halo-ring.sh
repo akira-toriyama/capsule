@@ -41,7 +41,7 @@ GLOW_PAD=24 PAD=4
 NEON=7AA2F7   # sill Effects `EffectSpec.neon.steady`
 PINK=FF2D95   # the `color` leg 6 sets
 
-# halo 4694c08 takes 0.6% at rest, and took 18.5% at 2x with a redraw clock
+# halo 4694c08 takes 0.6% at rest, and 4.8-6.2% with a redraw clock
 # that never stops (docs/design.md §Pixels and motion as a gate). sill's ring with
 # such a clock took 4.6 points more than without (projects t-s3f2).
 REST_CPU_MAX=3.0
