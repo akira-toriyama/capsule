@@ -1,0 +1,68 @@
+# capsule profile: glance — the one-shot viewer that shows its stdin in a
+# non-activating NSPanel. It has no config file and no daemon: the text on
+# stdin and the flags decide everything, so the fixture is that text and
+# the driver passes the flags. Empty stdin exits 0 with no panel, which is
+# why the profile needs `launch-stdin` at all.
+#
+# Style: taplo's default (one space around `=`, comments on their own
+# line). The fleet's taplo CI enforces it.
+
+name = "glance"
+
+# The loop builds a DETACHED worktree of this repo at `branch` (under
+# ~/.tart/capsule-work/glance), never touching the live checkout.
+worktree = "/Volumes/workspace/github.com/akira-toriyama/glance"
+branch = "main"
+
+# main pins released tags only (Package.resolved).
+patched-deps = []
+
+# glance ships as a bare binary on every path (Homebrew formula,
+# install.sh, release asset), so its repo has no .app and gets none for
+# this loop's sake: the bundle is the harness contract, and it is
+# assembled here, as in profiles/sill-prism.toml. The binary is the whole
+# payload — glance reads no file beside itself (its build.yml runs the
+# binary alone in an empty directory).
+build = '''
+set -e
+swift build -c release --product glance
+rm -rf Glance.app
+mkdir -p Glance.app/Contents/MacOS
+cp .build/release/glance Glance.app/Contents/MacOS/glance
+cat > Glance.app/Contents/Info.plist <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>glance</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.akira-toriyama.glance.capsule</string>
+	<key>CFBundleName</key>
+	<string>glance</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>
+PLIST
+codesign --force --sign - Glance.app
+'''
+app = "Glance.app"
+
+# The fixture is the text the panel shows, installed in the guest HOME and
+# given to every launch on stdin.
+fixture = "fixtures/glance-panel.md"
+fixture-dest = "glance-panel.md"
+launch-stdin = "glance-panel.md"
+
+# GLANCE_DEBUG mirrors /tmp/glance.log to stderr -> /tmp/capsule-app.log;
+# without it glance logs nothing and the driver has no ready line.
+launch-env = ["GLANCE_DEBUG=1"]
+
+# The gates are AX labels, the frontmost app and the process exit; the
+# screenshots show the typography, which AX cannot.
+verify-tier = "screenshot"
+
+driver = "drivers/glance-panel.sh"
