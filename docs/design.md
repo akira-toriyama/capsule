@@ -781,9 +781,26 @@ average 30-108 on 12 cores, two VMs up):
 - Gate after the fix (facet main 42d276a): facet-edit passed 3 runs in a
   row, at host load 23-29, with another thread's VM up during the first
   two. Nothing in any run's log came from capsule-click.
-- Unverified: peekaboo `type` (the drivers' `keys`) posts key events and
-  exits the same way. No lost key has been traced to it, but under the
-  same load it could lose one.
+- **peekaboo `type` (the drivers' `keys`) lost no key in 300 sends**
+  (612 keys, sent as the drivers send them; t-c5gp, 2026-12-22, peekaboo
+  3.9.4, guest macOS 26.5). A receiver window in the guest logged every
+  keyDown. Two VMs were up throughout. 120 of the sends ran at host load
+  49-56 with guest stalls up to 1.3 s. Another 120 started 7 s after the
+  second VM began to boot.
+- **What keeps those keys is peekaboo's own exit work, not a wait.** Its
+  source posts the key-up and never checks that the window server took it.
+  In 70 timed sends the process was still alive 38-1104 ms after its last
+  keyDown was taken. Interleaved with 40 of the peekaboo sends, a control
+  that posted one key and exited at once lost 14 of 20, and one that stayed
+  alive for 20 ms lost none of 20. The window server took a key in 9-94 ms
+  (100 samples). Unverified: whether peekaboo outlives a key taken as slowly
+  as the 162.4 and 325.7 ms above.
+- **A lost key leaves a trace in the guest's unified log**: one SkyLight
+  `Sender is prohibited from synthesizing events` line per dropped event.
+  The control's 14 lost keys left 28 lines (each a down and an up), and
+  the peekaboo runs left none. When a step fails as if a key never
+  arrived, look for that line first. If it is there, give `keys` a sender
+  that waits as `capsule-click` does.
 
 ### A fresh clone's login, and an app's first exec (t-sqky, 2026-12-15)
 
