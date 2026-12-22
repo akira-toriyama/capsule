@@ -36,13 +36,12 @@
 # same driver measures main as the baseline). A step whose precondition is
 # missing (no panel frame, no row) stops the run.
 #
-# Nothing asserted follows a capture (the capture alert takes focus 4-16 s
-# later, docs/design.md "Keys into an app that takes key"). facet captures
-# too: the preview is a ScreenCaptureKit capture, so it is the last
-# asserted step, and the fixture turns facet's background thumbnail capture
-# off. The one screenshot is the last thing the driver does. (Run 2 on
-# 2026-12-15, with the background capture on, ended on facet's own "bypass
-# the system private window picker" alert in the final screenshot.)
+# A capture raises macOS's capture alert, which takes key from the tree
+# (docs/design.md "Keys into an app that takes key"). facet captures too: the
+# preview is a ScreenCaptureKit capture, so it is the last asserted step, step
+# 6 answers the alert before it asserts, and the fixture turns facet's
+# background thumbnail capture off. The one screenshot is the last thing the
+# driver does.
 
 PET_OUTSET=24
 # Fixture [tree] geometry, top-left origin — where the band's double-click
@@ -443,17 +442,18 @@ SAMPLER
   done
 
   # --- 6. preview of a parked window ---------------------------------------------
-  # Last of the asserted steps: the capture it makes raises the private
-  # window picker alert, which took focus 4-9 s later in run 4 (docs/design.md
-  # "Keys into an app that takes key").
+  # The first click is there to raise the capture alert, and the assert is on
+  # a second one, after Allow has ended the alert for the clone. The alert
+  # takes key from the tree 1.4-3.7 s after the click, and facet then drops the
+  # preview, as it does for any app that takes key: polling faster for the
+  # preview of the first click only races the alert.
   #
-  # The preview follows the hovered row, else the keyboard cursor. In the
-  # guest a capsule-click pointer move has never reached sill's SwiftUI
-  # `.onHover` (run 3, 2026-12-15: no `tree hover` line on main or the
-  # branch, passive or keyed panel), so the hover is only said; the asserted
-  # source is the cursor: one click on green-1's row of the passive tree
-  # wakes it and parks the cursor there (R12, see step 5), and the cursor on
-  # a window of the inactive workspace previews it.
+  # The preview follows the hovered row, else the keyboard cursor. After the
+  # menu of step 3 no pointer move reaches the tree's `.onHover`
+  # (docs/design.md), so the hover is only said. The asserted source is the
+  # cursor: a click on green-1's row of the passive tree wakes it and parks the
+  # cursor there (R12, see step 5), and the cursor on a window of the inactive
+  # workspace previews it.
   tree_passive || say "lab?: the tree is not passive before step 6 (last nav line: $(last_nav_line))"
   ax_dump facet rows || { failed_log; fail "AX dump of the tree rows failed"; return 1; }
   read -r gx gy <<<"$(center_of "$ART/rows.txt" '(?i)green-1')"
@@ -467,13 +467,20 @@ SAMPLER
     if [ "$(app_log | grep -c 'tree hover' || true)" -gt "$hovers" ]; then
       say "6. (said) the pointer move over green-1 reached facet's hover"
     else
-      say "lab: the pointer move over green-1 logged no 'tree hover' (SwiftUI .onHover not reached in the guest)"
+      say "lab: the pointer move over green-1 logged no 'tree hover' (expected after step 3's menu, docs/design.md)"
     fi
     lclick "$gx" "$gy" left
-    # The preview is a ScreenCaptureKit capture, which can take seconds in
-    # the guest: poll for the overlay instead of one fixed wait. The popover
-    # is at most 320 pt wide (facet's popoverFrame); the width filter keeps
-    # a DnD veil left over from step 4 (>= 400) from passing for it.
+    answer_capture_alert || { failed_log; return 1; }
+    # Hand key back to TextEdit: a click on a row of a tree that holds key acts
+    # on the row, and the tree may hold key here (the alert came before the
+    # click, or not at all).
+    lclick "$tex" "$tey" left
+    for i in $(seq 1 10); do tree_passive && break; sleep 1; done
+    tree_passive || say "lab?: the tree is not passive before the second click (last nav line: $(last_nav_line))"
+    lclick "$gx" "$gy" left
+    # The capture can take seconds in the guest. The popover is at most 320 pt
+    # wide (facet's popoverFrame); the width filter keeps a DnD veil left over
+    # from step 4 (>= 400) from passing for it.
     for i in $(seq 1 10); do
       sleep 1
       ax_dump facet preview || continue

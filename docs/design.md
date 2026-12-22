@@ -717,26 +717,40 @@ section editors) measured two things the AX-only profiles never hit:
   `/System/` took key from an editor, so the opt-out cannot regress behind
   a lucky timing.
 
-facet-shell (facet t-yv9m, 2026-12-15, runs 2-4) added three:
+facet-shell (facet t-yv9m, 2026-12-15, runs 2-4; projects t-88xc, 2026-12-22)
+added five:
 
 - **The app's own ScreenCaptureKit capture raises the same alert.** facet's
   hover preview (and its background grid thumbnails, every 4 s by default)
   call `SCScreenshotManager`; the alert then names the app ("Facet is
   requesting to bypass the system private window picker…",
-  `AXSystemDialog` 260x332), and facet lost key 4-9 s after the click that
-  started the capture in all four run-4 runs, sooner than the 10-16 s
-  measured for `screencapture`. The
-  fixture turns the background capture off
-  (`[grid] thumbnail-refresh-seconds = 0`) and the preview is the driver's
+  `AXSystemDialog` 260x332). The fixture turns the background capture off
+  (`[grid] thumbnail-refresh-seconds = 0`), and the preview is the driver's
   last asserted step.
-- **A capsule-click pointer move never reached SwiftUI `.onHover`.** No
-  run logged facet's `tree hover` line, with the panel passive or keyed, on
-  main or the branch. Run 5 used the capsule-click that waits until the
-  window server has taken each event (t-n52k, below), every click of the
-  run arrived, and the move over the row still logged no hover — so it is
-  not the sender-exit drop. Unproven whether a person's pointer behaves
-  differently. facet-shell previews through facet's keyboard cursor and
-  only says the hover.
+- **That alert takes key from facet 1.4-3.7 s after the click that started the
+  capture**, sooner than the 10-16 s measured for `screencapture`, and facet
+  then drops a preview that only its keyboard cursor holds (2026-12-22, facet
+  5149221, sampled every 0.1 s inside 3 clones). Key went 0.3-1.0 s after
+  replayd's `SCAlert showAlert…` log line and before the alert's window was on
+  screen. The front app does not show it: facet stops being a regular app when
+  it loses key, so TextEdit reads as the front app while
+  UserNotificationCenter holds the focus. With facet's capture replaced by a
+  drawn picture, the same click kept key and the preview for as long as it was
+  watched, 11 s or more, in 3 clones out of 3.
+- **Allow ends facet's alert for the clone too.** After it, each of 8
+  further previews in 4 clones kept key and stayed up for as long as it was
+  watched, 10 s or more. So the first click of the driver's preview step only
+  raises the alert, `answer_capture_alert` answers it, and the assert is on a
+  second click.
+- **facet's tree stops seeing the pointer after the driver's menu step.** A
+  capsule-click pointer move onto a row logs facet's `tree hover`, with the
+  panel keyed or passive, and still does after the band's drag and
+  double-click. Once the right-click menu of the band has opened the search
+  field, no move logs it, also after Escape and with the panel passive
+  (2026-12-22, facet 5149221, one clone). Unproven whether the menu or the
+  search field stops it, and whether a person's pointer behaves the same.
+  facet-shell opens that menu in step 3, so its step 6 previews through
+  facet's keyboard cursor and only says the hover.
 - **peekaboo's drag ends before the app has handled it.** facet logged the
   release and its `rwdrag commit` seconds after the peekaboo process exited,
   and the prediction veil was up for only 2-3 s, less than one host-side
