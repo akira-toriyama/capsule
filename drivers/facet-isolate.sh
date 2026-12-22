@@ -47,7 +47,9 @@ drive() {
   say "refusal-proof — grid and rail both refused (tree only)"
 
   ax_dump facet after-ax || { fail "capsule-ax-dump facet failed (see $ART/after-ax.err)"; return 1; }
-  if grep -q '(Isolate)' "$ART/after-ax.txt"; then
+  # The opening quote is what tells a cell from the tree's own header, whose
+  # heading reads "matched · 1 (Isolate)".
+  if grep -q '"1 (Isolate)' "$ART/after-ax.txt"; then
     fail "a grid/rail cell rendered despite the refusal (see $ART/after-ax.txt)"
     return 1
   fi

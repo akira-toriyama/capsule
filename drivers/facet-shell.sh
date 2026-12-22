@@ -204,10 +204,6 @@ front_window_title() {
   perl -ne 'if (/^AXWindow\S*.*title="([^"]*)"/) { print "$1\n"; exit }' "$ART/$1.txt"
 }
 
-front_app() {
-  vmsh 'lsappinfo info -only name "$(lsappinfo front)"' 2>/dev/null | sed -E 's/.*="?([^"]*)"?$/\1/'
-}
-
 failed_log() { app_log >"$ART/app.log"; }
 
 # lclick <x> <y> <button> — capsule-click, saying a lost event as the lab's:

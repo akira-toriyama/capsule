@@ -80,6 +80,7 @@ BUILD="$(pf .build)"
 FIXTURE="$(pf .fixture)"
 FIXTURE_DEST="$(pf '.["fixture-dest"]')"
 TIER="$(pf '.["verify-tier"]')"
+LAUNCH_STDIN="$(pf '.["launch-stdin"]')"
 DRIVER="$(pf .driver)"
 
 [ -n "$NAME" ]   || { echo "verify: profile has no name" >&2; exit 2; }
@@ -287,15 +288,21 @@ click() { vm "$CLICK" "$1" "$2" "${3:-middle}"; }
 # lose the sshd-keygen-wrapper TCC responsibility that carries the baked
 # Accessibility grant (measured 2026-12-13: the same ad-hoc Wand.app
 # that taps as an SSH child got `tapCreate failed` through `open`).
+#
+# launch_app [<arg>…] — the arguments go to the app. Its stdin is the
+# profile's `launch-stdin`, a file in the guest HOME (what an app that
+# shows its input needs; the fixture is the usual one), else /dev/null.
 launch_app() {
-  local env_kv=() e envq=""
+  local env_kv=() e envq="" argq="" stdinq="/dev/null"
+  [ $# -gt 0 ] && argq="$(q "$@")"
+  [ -n "$LAUNCH_STDIN" ] && stdinq="\"\$HOME\"/$(q "$LAUNCH_STDIN")"
   while IFS= read -r e; do [ -n "$e" ] && env_kv+=("$e"); done < <(pfa '.["launch-env"]')
   # No `env` prefix at all when the profile declares no launch-env: an
   # empty array would otherwise quote to `env ''` and die rc=127 trying
   # to exec an empty command name (t-gsen).
   [ "${#env_kv[@]}" -gt 0 ] && envq="env $(q "${env_kv[@]}")"
-  vmsh "cd '$SHARE' && nohup $envq '$GUEST_APP/Contents/MacOS/$EXE' \
-        >/tmp/capsule-app.log 2>&1 </dev/null & echo started"
+  vmsh "cd '$SHARE' && nohup $envq '$GUEST_APP/Contents/MacOS/$EXE' $argq \
+        >/tmp/capsule-app.log 2>&1 <$stdinq & echo started"
 }
 
 # Poll instead of sleeping: boot/render timing is the one thing that is
@@ -309,6 +316,11 @@ wait_proc() { # wait_proc <pattern> [tries]
 }
 
 app_log() { vm cat /tmp/capsule-app.log 2>/dev/null || true; }
+
+# front_app — the frontmost app's name, or empty.
+front_app() {
+  vmsh 'lsappinfo info -only name "$(lsappinfo front)"' 2>/dev/null | sed -E 's/.*="?([^"]*)"?$/\1/'
+}
 
 # AX tier — capsule's own walker, not peekaboo: `see --app` filters out
 # layer != 0 (non-activating NSPanels), and `inspect-ui` cannot descend
@@ -351,11 +363,11 @@ snap() { # snap <artifact-name>
 }
 
 # --- composed helpers (the steps every driver shares) ----------------
-# launch_and_wait <pgrep-pattern> <label> [<ready-ERE>] — launch the
-# profile's bundle and wait for its process; with <ready-ERE>, also wait
-# up to READY_SECS for the app-log line that says the app can be driven,
-# and say how long it took. On a miss the app log is kept and the run
-# fails as "<label> did not start" / "… never logged …".
+# launch_and_wait <pgrep-pattern> <label> [<ready-ERE> [<arg>…]] — launch
+# the profile's bundle with <arg>… and wait for its process; with
+# <ready-ERE>, also wait up to READY_SECS for the app-log line that says
+# the app can be driven, and say how long it took. On a miss the app log
+# is kept and the run fails as "<label> did not start" / "… never logged …".
 #
 # Wait on the app's own line, never on a count of retries: in fresh
 # clones the first exec of the same ad-hoc bundle took 6, 20 and ~49 s
@@ -365,7 +377,7 @@ snap() { # snap <artifact-name>
 READY_SECS=150
 launch_and_wait() {
   local t0=$SECONDS
-  launch_app >/dev/null
+  launch_app "${@:4}" >/dev/null
   wait_proc "$1" || {
     app_log >"$ART/app.log"
     fail "$2 did not start (see $ART/app.log)"
@@ -430,8 +442,8 @@ snap_bonus() {
 # what moved it (measured 2026-08-03); the recipe's pmset keeps it there.
 vmsh 'nohup caffeinate -u -t 1800 >/dev/null 2>&1 </dev/null & echo awake' >/dev/null
 
-# A bare desktop: the login reopened nothing but Finder, and nothing of
-# System Settings runs (its windows go with its processes). loginwindow
+# A bare desktop: the login reopened nothing but Finder, and the System
+# Settings app does not run (its windows go with its process). loginwindow
 # reopens every app of its persistent-apps (TAL) list once per login,
 # 1-25 s after the clone's first ssh answered (later on a loaded host).
 # An image baked before provision/40-tidy.sh listed System Settings, so
@@ -446,11 +458,14 @@ vmsh 'nohup caffeinate -u -t 1800 >/dev/null 2>&1 </dev/null & echo awake' >/dev
 tal_log() {
   vmsh "sudo -n /usr/bin/log show --last boot --style compact --predicate 'subsystem == \"com.apple.loginwindow.logging\" AND category == \"TAL\"'" 2>/dev/null
 }
-# settings_procs <when> — fail, keeping the process list, if anything of
-# System Settings runs.
+# settings_procs <when> — fail, keeping the process list, if the System
+# Settings app runs. Only the app: launchd also starts the bundle's
+# systemsettingsagent at every login (RunAtLoad). The agent neither takes
+# the front nor opens the app, and a match on the whole bundle failed any
+# clone checked while it was still up (t-rb0e).
 settings_procs() {
   local ps
-  ps="$(vmsh 'ps -axo pid=,lstart=,command= | grep "System Settings.app/Contents" | grep -v grep' 2>/dev/null || true)"
+  ps="$(vmsh 'ps -axo pid=,lstart=,command= | grep "System Settings.app/Contents/MacOS/" | grep -v grep' 2>/dev/null || true)"
   [ -z "$ps" ] && return 0
   printf '%s\n' "$ps" >"$ART/settings-$1.txt"
   fail "lab: System Settings runs $1 the drive (see $ART/settings-$1.txt)"

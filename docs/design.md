@@ -385,13 +385,9 @@ The cost is that **uncommitted work is not verified** — commit first.
   System Settings" button dismisses it *and* re-fronts the pane; the
   same point is empty pane when no alert is up, so clicking it
   unconditionally (once the pane is frontmost) is safe.
-- **System Settings came back in every clone.** `pkill -x "System
-  Settings"` leaves `systemsettingsagent`, which relaunches the app
-  within seconds; killing the whole bundle (`pkill -f "System
-  Settings.app/Contents"`) keeps it dead within a boot. The loop reset
-  the lab at run start with that pkill. *Corrected 2026-12-15 (t-sqky):*
-  the relaunch is loginwindow's persistent-apps pass, the pkill ran
-  before it and killed nothing, and the image is now tidied instead —
+- **System Settings came back in every clone.** loginwindow's
+  persistent-apps pass reopens it at login, so a pkill at run start ran
+  too early and killed nothing. The bake tidies the image instead —
   §A fresh clone's login, and an app's first exec.
 - **`peekaboo inspect-ui --json` escapes the element listing.** The
   human-readable dump lives in `.data.text` as an escaped string, so
@@ -552,8 +548,8 @@ app" claim from design into measurement.
 
 | file | role | copy from wand, then change |
 |---|---|---|
-| `profiles/<app>.toml` | the per-app variable surface | `worktree`/`branch` → the app repo + ref; `app` → its bundle name; `build` → its package script, forced to sign ad-hoc (§An app the loop launches needs no signing identity); `fixture-dest` → the config path the app reads; `launch-env` → its debug env var |
-| `drivers/<app>-<x>.sh` | `drive()` = `launch_and_wait` (with the app's ready log line), poke, `ax_wait` + `assert_labels`, `snap_bonus` | the poke (wand: middle-click; facet: a client-mode `view --open tree` invocation of the same binary) and the AX assert (the fixture's labels); everything else is the shared helpers, never a per-driver copy |
+| `profiles/<app>.toml` | the per-app variable surface | `worktree`/`branch` → the app repo + ref; `app` → its bundle name; `build` → its package script, forced to sign ad-hoc (§An app the loop launches needs no signing identity); `fixture-dest` → the config path the app reads; `launch-env` → its debug env var; `launch-stdin` → for an app that shows its input (glance), the guest file it gets on stdin |
+| `drivers/<app>-<x>.sh` | `drive()` = `launch_and_wait` (with the app's ready log line), poke, `ax_wait` + `assert_labels`, `snap_bonus` | the poke (wand: middle-click; facet: a client-mode `view --open tree` invocation of the same binary) and the AX assert (the fixture's labels); everything else is the shared helpers, never a per-driver copy. Flags for the app follow the ready line in `launch_and_wait` |
 | `fixtures/<app>-<x>.toml` | a COMPLETE app config making the GUI deterministic | declare named, unmistakable content (facet: two labeled workspaces) so the assert proves *this* config rendered, not any default |
 
 What generalized without change: the detached-worktree host build, the
@@ -661,7 +657,7 @@ clone against facet `main` 4880c12):
   fixture lists `"2 (Beta)"` twice. Rail asserts gate on presence,
   never on count.
 - **A refusal is a log fact, not an exit code.** `facet view --open grid`
-  on an isolate desktop exits 0 (client mode always does) and the
+  on an isolate desktop exits 0 (client mode only posts it) and the
   server logs `error: grid view is not available on an isolate
   desktop (tree only)`; the tree keeps rendering the synthesized
   section as `MATCHED · <label>`. `facet-isolate` gates on the two log
@@ -689,8 +685,11 @@ section editors) measured two things the AX-only profiles never hit:
   runs 3, 4 and 5 lost a key or the editor 11, 12 and 16 s after the step-1
   capture; run 5 traced it in the guest's unified log (tccd's
   kTCCServiceScreenCapture request at the capture, replayd's `SCAlert` at
-  +14 s, the app inactive 2 s later). Rule: **a driver takes its captures
-  after its last asserted key** (facet-edit's `shoot_editors`). A driver that
+  +14 s, the app inactive 2 s later). glance's
+  first run (2026-12-22) failed its focus gate the same way: seconds after a
+  capture, UserNotificationCenter was the frontmost app. Rule: **a driver
+  takes its captures after its last gate on a key or on the frontmost app**
+  (facet-edit's `shoot_editors`, the end of `glance-panel.sh`). A driver that
   only reads AX after a capture is unaffected, which is why the earlier
   profiles passed.
 - **Delivery of a key is checkable from inside the app.** facet's
@@ -861,8 +860,19 @@ named the launcher.
   it, and shuts down. `verify.sh` kills nothing: it waits for the
   login's pass (its `previouslyRunningApps count:` line), fails a clone
   whose login reopened any app but Finder (naming 40-tidy.sh), and fails
-  when anything of System Settings runs before or after the drive. Its
-  `lab bare` line names the frontmost app the drive starts on.
+  when the System Settings app (`Contents/MacOS/System Settings`) runs
+  before or after the drive. Its `lab bare` line names the frontmost app
+  the drive starts on.
+- **`systemsettingsagent` alone does not fail a run** (t-rb0e,
+  2026-12-22, guest macOS 26.5). The agent lives in the same bundle, and
+  its LaunchAgent has `RunAtLoad`, so launchd starts it at every login
+  with no app behind it (`Successfully spawned systemsettingsagent[399]
+  because speculative`; it exited 12 s later). A check that matched the
+  whole bundle failed a clean clone whenever it ran in that window. In
+  t-6fqw it failed 4 of 10 clones, and where the process list was read,
+  it held the agent alone. Started by hand (`launchctl kickstart`), the
+  agent left Finder in front and opened no app. Opened by hand, the app
+  took the front.
 - Unexplained: in the first probe clone the frontmost app was
   `com.apple.AccessibilityUIServer` from 18 s after ssh to the end, the
   kill included; in the second it was none, then System Settings, then
@@ -887,6 +897,7 @@ for it with a count of retries:
   | `wand` | `tome-tap: installed` or `tapCreate failed` (the driver then asserts which) |
   | `chord` | ` ready$` |
   | `halo` | `halo up` |
+  | `glance` | `panel presented` (GLANCE_DEBUG; logged once per launch, after the dismiss monitors are installed) |
   | `sill-prism` | none: prism logs nothing, so the driver polls its gallery's AX for as long |
 
 - **A copy that scp itself failed is retried.** Two of four perch runs

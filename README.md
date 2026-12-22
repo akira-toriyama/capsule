@@ -55,8 +55,8 @@ This is the family north star applied to VMs: a pushed image is a
 
 ## Status
 
-✅ **Both commands work end to end (2026-08-03); ten profiles are
-racked.**
+✅ **Both commands work end to end (2026-08-03).** The table below lists
+the racked profiles.
 
 ```
 make bake                 # rare:  vanilla -> consented capsule-base, zero touches
@@ -83,6 +83,7 @@ windows, nothing typed by hand.
 | `sill-prism` | AX labels: the gallery shows the fixture theme + WidgetPage chrome |
 | `halo` | AX geometry: the ring hugs Calculator at +48/+48; an atomic-replace save moves it off Calculator, an in-place save brings it back, one reload each |
 | `perch` | the app's own AX reader, a DNC round trip in the log, and the running daemon's hot reload: an atomic-replace save and an in-place save, one reload each |
+| `glance` | AX labels: the titled panel shows the fixture rendered as Markdown, the HUD panel shows it as it is; Calculator keeps the front under both, and a click on it ends the process |
 | `chord` | the daemon's query socket (`verify-tier = "daemon"`) |
 
 A profile's `verify-tier` names the gate class: `ax` (the AX dump
@@ -110,7 +111,7 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 | `helpers/ax-dump.swift` | raw AX-tree walker — peekaboo's inspect-ui is blind to SwiftUI subtrees |
 | `profiles/` | per-app manifests: what to build, what the guest needs, which driver |
 | `drivers/` | per-app drive+assert scripts; each defines `drive()` |
-| `fixtures/` | config fixtures for acceptance runs |
+| `fixtures/` | config fixtures for acceptance runs (for glance, the text it gets on stdin) |
 | `verify.sh` · `bake.sh` · `Makefile` | the loop + the rare local bake |
 
 ## Requirements
