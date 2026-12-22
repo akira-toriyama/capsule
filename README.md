@@ -89,13 +89,15 @@ windows, nothing typed by hand.
 | `chord` | the daemon's query socket (`verify-tier = "daemon"`) |
 
 A profile's `verify-tier` names the gate class: `ax` (the AX dump
-alone), `screenshot` (AX gate plus a bonus pixel artifact — Screen
-Recording re-confirms ~monthly, so pixels never fail a run), or
+alone), `screenshot` (AX gate plus a bonus pixel artifact), or
 `daemon` (no AX surface at all; the app's own control channel gates).
+Every `screenshot` profile, which is all of them but `chord`, fails before
+it drives anything when the clone lacks the Screen Recording grant. The
+grant expires about once a month, and a re-bake renews it. With the grant in
+place, a bonus picture that cannot be taken fails nothing.
 `halo-ring` is the one profile whose gate is pixels. `wand` and
 `wand-cast` record films that nothing judges, for a comparison by eye
-([docs/design.md](docs/design.md) §Films of a gesture). All three fail when
-the Screen Recording grant is gone, and a re-bake renews the grant.
+([docs/design.md](docs/design.md) §Films of a gesture).
 
 **The app inherits the ssh-context Accessibility grant**, even when it
 is signed ad-hoc, so there is no per-app TCC bake and no signing
