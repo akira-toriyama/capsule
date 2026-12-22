@@ -13,7 +13,8 @@ name = "wand"
 # ~/.tart/capsule-work/wand), so it never checks out a branch in the
 # tree a human or another session has open. Uncommitted work is not
 # verified — commit first. Point `branch` at a feature branch only
-# while verifying an unmerged wand PR.
+# while verifying an unmerged wand PR. The baseline of the films is the
+# tag v12.1.0 (docs/design.md §Films of a gesture).
 worktree = "/Volumes/workspace/github.com/akira-toriyama/wand"
 branch = "main"
 
@@ -42,8 +43,8 @@ fixture-dest = ".config/wand/config.toml"
 # driver asserts the tap actually opened.
 launch-env = ["WAND_DEBUG=1"]
 
-# AX-only is human-zero forever; the screenshot adds a within-window
-# bonus (Screen Recording re-confirms ~monthly on Tahoe).
+# AX gates. The films of the looks need the Screen Recording grant: without
+# it the run fails.
 verify-tier = "screenshot"
 
 driver = "drivers/wand-tome.sh"

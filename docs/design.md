@@ -988,6 +988,43 @@ part, a redraw clock that never stops, passed at 2.3% of a core, because a
 ring without its glow is cheap to draw. A halo with only that clock broken
 failed the CPU leg at 18.5% and passed every other one.
 
+### Films of a gesture (wand-cast and wand, t-vpvg, 2026-12-22)
+
+`wand-cast` draws a cast with the right button and checks which rule it
+fired. `wand` opens the tome in each of its looks and checks what AX lists.
+Both also film every look, so that two builds of wand can be compared by eye.
+Nothing judges the films.
+
+`film` in `verify.sh` runs a snippet in the guest while `capsule-watch film`
+records one region of the display, everything but the pointer. `capsule-click
+drag` prints a mark at the time the window server took the button-down, each
+turn, the hold and the button-up. `film` keeps the PNG that was on screen a
+chosen number of milliseconds after a mark.
+
+- **The conditions are in the repo.** They are the fixture, the tables that a
+  look adds to it, the strokes, the region, and an empty white TextEdit window
+  under all of it, at the same frame in every run. The display is 1024x768
+  points at scale 2, and each `.film` file gives the scale of its PNGs. The
+  particles, the ink splatter and the ink of the `splatoon` theme are random,
+  and an animated look is caught at another phase in each run.
+- **A new look can make wand stand still.** The first stroke of a process
+  still showed the start of the trail 0.6 s after the pointer had stopped, in
+  each of three runs, so the driver draws one stroke that it does not film.
+  The first `dracula` or `neon` stroke stood still in two runs out of five:
+  the picture named `hold+300` had been drawn 232 ms before the hold. The
+  `.film` file says how long before the pick each frame was drawn, and
+  `wand-cast` takes a look again when a hold's picture is older than the hold.
+- **The first drag session of a process is slow to appear.** The dragged row
+  and the drop line were on screen 1.0 s after the pointer had stopped in the
+  driver's DnD sort. In a clone where the pointer had rested on the row first
+  they took 0.3 s. The driver holds for 2 s.
+- **Two clones can run at once.** `wand` and `wand-cast` are two profiles, so
+  each has its own build directory, clone and artifacts.
+
+To take the baseline again, set `branch` in a copy of each profile to the tag
+`v12.1.0` and verify that copy. It is the last release that draws all of
+these surfaces with AppKit.
+
 ### Still unproven
 
 - ~~The recipe does not pin peekaboo~~ — closed 2026-08-04 (t-qahk):

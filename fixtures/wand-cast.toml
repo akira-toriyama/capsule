@@ -1,0 +1,47 @@
+# capsule gate fixture — wand cast, on the default look.
+#
+# A COMPLETE wand config: [failsafe] is mandatory, and every key that is not
+# here keeps wand's default. The driver appends the tables of each look to
+# this file, so none of them may be defined here ([cast], [cast.overlay…],
+# [cast.fire…]).
+#
+# The rules make each part of the overlay appear in one stroke. Down alone
+# fires a rule and leads on to two more (a firing card and two direction
+# cards), down-right fires and leads on to one more, and up reaches nothing
+# (the no-match color). Each action writes its pattern and the target it got
+# to a file, which is the driver's proof that the rule fired.
+
+[failsafe]
+mouse-hold-timeout-seconds = 30
+emergency-release-key = "esc"
+
+[[cast.cursor.rule]]
+name = "Minimize"
+icon = "SF:arrow.down.circle"
+pattern = "D"
+apps = ["*"]
+action-type = "shell"
+action-cmd = 'echo "D $WAND_TARGET_BUNDLE_ID" >>/tmp/wand-fired'
+
+[[cast.cursor.rule]]
+name = "Close tab"
+icon = "SF:xmark.square"
+pattern = "DR"
+apps = ["*"]
+action-type = "shell"
+action-cmd = 'echo "DR $WAND_TARGET_BUNDLE_ID" >>/tmp/wand-fired'
+
+[[cast.cursor.rule]]
+name = "Close window"
+pattern = "DRU"
+apps = ["*"]
+action-type = "shell"
+action-cmd = 'echo "DRU $WAND_TARGET_BUNDLE_ID" >>/tmp/wand-fired'
+
+[[cast.cursor.rule]]
+name = "Reopen tab"
+icon = "🌐"
+pattern = "DL"
+apps = ["*"]
+action-type = "shell"
+action-cmd = 'echo "DL $WAND_TARGET_BUNDLE_ID" >>/tmp/wand-fired'
