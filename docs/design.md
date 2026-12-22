@@ -1003,9 +1003,9 @@ chosen number of milliseconds after a mark.
 - **The conditions are in the repo.** They are the fixture, the tables that a
   look adds to it, the strokes, the region, and an empty white TextEdit window
   under all of it, at the same frame in every run. The display is 1024x768
-  points. Its scale was 2 in all of these runs, and each `.film` file gives
-  it: two runs compare only at the same scale. The
-  particles, the ink splatter and the ink of the `splatoon` theme are random,
+  points at 1x (§The display), and each `.film` file gives the scale: two
+  runs compare only at the same scale. The times below were measured at 2x.
+  The particles, the ink splatter and the ink of the `splatoon` theme are random,
   and an animated look is caught at another phase in each run.
 - **A new look can make wand stand still.** The first stroke of a process
   still showed the start of the trail 0.6 s after the pointer had stopped, in
@@ -1055,13 +1055,15 @@ one for each row, on a host whose main screen is at 2x:
   `DisplayResolutionEnabled` in `com.apple.windowserver` and a reboot. What
   1x costs is detail: a line of half a point, which a Mac at 2x draws one
   pixel wide, has no pixel of its own in a capture.
-- **The scale does not decide a gate that reads AX.** Clicks and AX frames
-  are in points. wand v11.0.0 opened the tome, opened the row context menu
-  and deleted the row in 8 rounds out of 8 in one clone at 2x, with a restart
-  of wand before each round. In rounds 1 to 4 the capture alert of §Keys into
-  an app that takes key was in front.
-- **Captures compare only at one scale.** The pictures taken at 2x before
-  this setting do not compare with the ones a run takes.
+- **Clicks and AX frames are in points, but a frame can move with the
+  scale.** `wand` (v12.1.0) listed the same elements at 1x and at 2x in all
+  28 of its AX dumps. 20 dumps were equal. In the labeled toolbar the frames
+  moved by up to 4 points, in the other six dumps by 1. The drivers read a
+  frame from the dump before they click it.
+- **2x does not break the row context menu.** wand v11.0.0 opened the tome,
+  opened the row context menu and deleted the row in 8 rounds out of 8 in one
+  clone at 2x, with a restart of wand before each round. In rounds 1 to 4 the
+  capture alert of §Keys into an app that takes key was in front.
 
 ### Still unproven
 
