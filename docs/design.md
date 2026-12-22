@@ -782,7 +782,8 @@ average 30-108 on 12 cores, two VMs up):
   row, at host load 23-29, with another thread's VM up during the first
   two. Nothing in any run's log came from capsule-click.
 - **peekaboo `type` (the drivers' `keys`) lost no key in 300 sends**
-  (612 keys, sent as the drivers send them; t-c5gp, 2026-12-22, peekaboo
+  (612 keys, sent as the drivers send them, but 70 of the sends through a
+  wrapper that timed peekaboo's exit; t-c5gp, 2026-12-22, peekaboo
   3.9.4, guest macOS 26.5). A receiver window in the guest logged every
   keyDown. Two VMs were up throughout. 120 of the sends ran at host load
   49-56 with guest stalls up to 1.3 s. Another 120 started 7 s after the
@@ -799,8 +800,10 @@ average 30-108 on 12 cores, two VMs up):
   `Sender is prohibited from synthesizing events` line per dropped event.
   The control's 14 lost keys left 28 lines (each a down and an up), and
   the peekaboo runs left none. When a step fails as if a key never
-  arrived, look for that line first. If it is there, give `keys` a sender
-  that waits as `capsule-click` does.
+  arrived, look for that line first. The clone's log goes when `verify.sh`
+  deletes the clone, so run with `CAPSULE_KEEP=1` and read this boot only
+  (`sudo log show --last boot`). If the line is there, give `keys` a
+  sender that waits as `capsule-click` does.
 
 ### A fresh clone's login, and an app's first exec (t-sqky, 2026-12-15)
 
