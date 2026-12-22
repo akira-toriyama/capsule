@@ -18,7 +18,7 @@ name = "chord"
 worktree = "/Volumes/workspace/github.com/akira-toriyama/chord"
 branch = "main"
 
-# main pins released tags only (sill 5.0.0, swift-toml-edit 2.3.1).
+# main pins released tags only (Package.resolved).
 patched-deps = []
 
 # Host build. package.sh does `swift build -c release`, assembles
