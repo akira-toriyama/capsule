@@ -77,9 +77,9 @@ if [ -z "$paths" ]; then
   say "login reopened nothing but Finder — $IMG is already tidy"
 else
   say "login reopened: $(tr '\n' ' ' <<<"$paths")"
-  # 2. Kill each one, its agents and plug-ins with it (a path match: a
-  #    systemsettingsagent left alive relaunches System Settings), until
-  #    none is left. SIGKILL: the agent outlived a SIGTERM by 8 s.
+  # 2. Kill each one, its agents and plug-ins with it (a path match),
+  #    until none is left. SIGKILL: systemsettingsagent outlived a SIGTERM
+  #    by 8 s.
   gone=""
   for _ in $(seq 1 15); do
     alive=""
