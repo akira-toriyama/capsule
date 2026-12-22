@@ -1,0 +1,37 @@
+# capsule profile: wand-cast — a right-button drag draws a cast and fires its
+# rule, and the overlay and the fire effects are filmed. The tome is the
+# `wand` profile's.
+#
+# The gate is the rule that fired. Nothing judges the films: they are there to
+# compare two builds of wand by eye. Their baseline is the tag v12.1.0
+# (docs/design.md §Films of a gesture).
+#
+# Style: taplo's default (one space around `=`, comments on their own
+# line). The fleet's taplo CI enforces it.
+
+name = "wand-cast"
+
+# The loop builds a DETACHED worktree of this repo at `branch` (under
+# ~/.tart/capsule-work/wand-cast), never touching the live checkout.
+worktree = "/Volumes/workspace/github.com/akira-toriyama/wand"
+branch = "main"
+
+# main pins released tags only (Package.resolved).
+patched-deps = []
+
+# Host build: package.sh, signed ad-hoc, as in profiles/wand.toml.
+build = "CODESIGN_ID=- ./package.sh"
+app = "Wand.app"
+
+# The default look. The driver saves its other looks over it: this file plus
+# a few tables.
+fixture = "fixtures/wand-cast.toml"
+fixture-dest = ".config/wand/config.toml"
+
+# WAND_DEBUG mirrors wand's log to stderr -> /tmp/capsule-app.log.
+launch-env = ["WAND_DEBUG=1"]
+
+# The films need the Screen Recording grant: without it the run fails.
+verify-tier = "screenshot"
+
+driver = "drivers/wand-cast.sh"

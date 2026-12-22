@@ -209,25 +209,8 @@ cpu() {
     | awk -v s="$1" '{ split($1, m, ":"); t[NR] = m[1] * 60 + m[2] } END { printf "%.1f\n", 100 * (t[2] - t[1]) / s }'
 }
 
-# answer_capture_alert — the first capture of a clone makes macOS ask about
-# it 5-20 s later, in an alert that takes the front and covers the middle of
-# the screen. One click on Allow answers it for the rest of the clone's life
-# (docs/design.md §Pixels and motion as a gate).
-answer_capture_alert() {
-  local x y
-  ax_wait UserNotificationCenter capture-alert 15 'title="Allow"' || {
-    say "lab: no capture alert within 30 s of the first capture"
-    return 0
-  }
-  read -r x y < <(sed -nE 's/.*title="Allow" at \(([0-9]+),([0-9]+)\) ([0-9]+)x([0-9]+)$/\1 \2/p' "$ART/capture-alert.txt")
-  click $((x + 40)) $((y + 10)) left
-  ax_wait UserNotificationCenter capture-alert-gone 5 ! 'title="Allow"' \
-    || { fail "lab: the capture alert is still up after a click on Allow (see $ART/capture-alert-gone.txt)"; return 1; }
-}
-
 drive() {
-  swiftc -O -target "$(uname -m)-apple-macos26.0" -o "$STAGE/capsule-watch" helpers/window-watch.swift \
-    >>"$ART/build.log" 2>&1 || { fail "helpers/window-watch.swift did not compile (see $ART/build.log)"; return 1; }
+  stage_helper window-watch.swift capsule-watch || { fail "no capsule-watch"; return 1; }
 
   # Two windows of two apps, side by side, both clear of each other's ring.
   vmsh 'echo capsule >/tmp/ring.txt; open -a Calculator; open -a TextEdit /tmp/ring.txt'

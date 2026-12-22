@@ -72,7 +72,8 @@ windows, nothing typed by hand.
 
 | profile | gate |
 |---|---|
-| `wand` | AX labels: the tome panel lists the fixture rows |
+| `wand` | AX labels: the tome panel lists the fixture rows; a row's context menu deletes that row only; the child panels that the list and both toolbars open, and `wand tome --open`, list their entries; a DnD sort moves the row. Films every look of the tome |
+| `wand-cast` | the rule that each right-button drag fires, on the window under its start; a shape without a rule fires none. Films the trail, the cards and the fire effects |
 | `facet` | AX labels: the tree sidebar lists the fixture workspaces |
 | `facet-grid` | AX labels: the grid overlay lists the fixture workspaces as `index (label)` cells |
 | `facet-rail` | AX labels: the rail strip lists the fixture workspaces as `index (label)` cells |
@@ -91,8 +92,10 @@ A profile's `verify-tier` names the gate class: `ax` (the AX dump
 alone), `screenshot` (AX gate plus a bonus pixel artifact — Screen
 Recording re-confirms ~monthly, so pixels never fail a run), or
 `daemon` (no AX surface at all; the app's own control channel gates).
-`halo-ring` is the one profile whose gate is pixels: it fails when the
-Screen Recording grant is gone, and a re-bake renews the grant.
+`halo-ring` is the one profile whose gate is pixels. `wand` and
+`wand-cast` record films that nothing judges, for a comparison by eye
+([docs/design.md](docs/design.md) §Films of a gesture). All three fail when
+the Screen Recording grant is gone, and a re-bake renews the grant.
 
 **The app inherits the ssh-context Accessibility grant**, even when it
 is signed ad-hoc, so there is no per-app TCC bake and no signing
@@ -110,9 +113,9 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 |---|---|
 | `packer/base.pkr.hcl` | recipe that bakes the shared core into an image |
 | `provision/` | provision steps (1024×768 display, TCC bake-by-consent, a last login that leaves only Finder to reopen) |
-| `helpers/click.swift` | middle- / right-click via CGEvent, waiting until the window server takes each event — peekaboo has no middle button; `verify.sh` compiles it each run and ships it over the share |
+| `helpers/click.swift` | a click or a drag with any mouse button via CGEvent, waiting until the window server takes each event — peekaboo has no middle button and drags with the left one only; `verify.sh` compiles it each run and ships it over the share |
 | `helpers/ax-dump.swift` | raw AX-tree walker — peekaboo's inspect-ui is blind to SwiftUI subtrees |
-| `helpers/window-watch.swift` | samples one app's own pixels up to 60 times a second, and follows a window and its overlay through a drag; `drivers/halo-ring.sh` compiles it each run |
+| `helpers/window-watch.swift` | samples one app's own pixels up to 60 times a second, follows a window and its overlay through a drag, and films a region of the screen around marked moments; the profiles that use it compile it each run |
 | `profiles/` | per-app manifests: what to build, what the guest needs, which driver |
 | `drivers/` | per-app drive+assert scripts; each defines `drive()` |
 | `fixtures/` | config fixtures for acceptance runs (for glance, the text it gets on stdin) |

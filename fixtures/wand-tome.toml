@@ -1,13 +1,13 @@
-# capsule gate fixture — wand tome acceptance.
+# capsule gate fixture — wand tome.
 #
 # A COMPLETE, self-contained wand config: [failsafe] is mandatory (wand
-# refuses to start without it), [tome] is enabled with the "neon" theme,
-# and the items give the panel three unmistakable rows to assert — two
-# root-level items (Alpha / Beta) and a "Sort" folder, so the AX read
-# covers a nested row as well as flat ones. apps = ["*"] so items show
-# regardless of the frontmost app, keeping the VM gate
-# target-independent and deterministic. Actions are harmless `echo`s —
-# the gate reads the panel, not action side effects.
+# refuses to start without it) and [tome] is enabled. The driver replaces the
+# `theme` line and appends the other tables of each look, so [tome.row],
+# [tome.animation] and [tome.decoration…] may not be defined here.
+#
+# The entries put one of each kind of row on the panel. apps = ["*"] so all of
+# them show whatever is frontmost, keeping the VM gate target-independent and
+# deterministic. Actions are harmless: no run picks an entry.
 
 [failsafe]
 mouse-hold-timeout-seconds = 30
@@ -31,18 +31,76 @@ apps = ["*"]
 action-type = "shell"
 action-cmd = "echo beta"
 
-# Folder "Sort" with two children (group path = ["Sort"]) — the nested
-# row the driver asserts on.
+# Folder "Sort" with two children (group path = ["Sort"]) — the nested rows.
+# "By Name" has a shortcut badge and an icon chip, for the look that turns
+# both off.
 [[tome.cursor.item]]
 name = "By Name"
+icon = "🔤"
 group = ["Sort"]
 apps = ["*"]
-action-type = "shell"
-action-cmd = "echo name"
+action-type = "key"
+action-keys = "cmd+shift+n"
 
 [[tome.cursor.item]]
 name = "By Date"
+icon = "SF:calendar"
 group = ["Sort"]
 apps = ["*"]
 action-type = "shell"
 action-cmd = "echo date"
+
+# A section, a shortcut badge and an icon chip.
+[[tome.cursor.item]]
+name = "Cut"
+header = "Rows"
+icon = "✂️"
+apps = ["*"]
+action-type = "key"
+action-keys = "cmd+x"
+
+[[tome.cursor.item]]
+name = "Caption"
+subtitle = "a second line"
+icon = "SF:text.bubble"
+apps = ["*"]
+action-type = "shell"
+action-cmd = "echo caption"
+
+[[tome.cursor.item]]
+name = "Checked"
+state = "on"
+apps = ["*"]
+action-type = "shell"
+action-cmd = "echo checked"
+
+[[tome.cursor.item]]
+name = "Mixed"
+state = "mixed"
+apps = ["*"]
+action-type = "shell"
+action-cmd = "echo mixed"
+
+# The same icon, tint and animation on a plain row and on a `dynamic` one.
+[[tome.cursor.item]]
+name = "Bell"
+separator-before = true
+subtitle = "a plain row"
+icon = "SF:bell.fill"
+tint = "orange"
+icon-anim = "bounce"
+apps = ["*"]
+action-type = "shell"
+action-cmd = "echo bell"
+
+[[tome.cursor.item]]
+name = "Lines"
+subtitle = "a dynamic row"
+icon = "SF:bell.fill"
+tint = "orange"
+icon-anim = "bounce"
+apps = ["*"]
+dynamic = "echo one; echo two"
+template-name = "Line {line}"
+template-action-type = "shell"
+template-action-cmd = "echo line"
