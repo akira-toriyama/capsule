@@ -385,13 +385,9 @@ The cost is that **uncommitted work is not verified** — commit first.
   System Settings" button dismisses it *and* re-fronts the pane; the
   same point is empty pane when no alert is up, so clicking it
   unconditionally (once the pane is frontmost) is safe.
-- **System Settings came back in every clone.** `pkill -x "System
-  Settings"` leaves `systemsettingsagent`, which relaunches the app
-  within seconds; killing the whole bundle (`pkill -f "System
-  Settings.app/Contents"`) keeps it dead within a boot. The loop reset
-  the lab at run start with that pkill. *Corrected 2026-12-15 (t-sqky):*
-  the relaunch is loginwindow's persistent-apps pass, the pkill ran
-  before it and killed nothing, and the image is now tidied instead —
+- **System Settings came back in every clone.** loginwindow's
+  persistent-apps pass reopens it at login, so a pkill at run start ran
+  too early and killed nothing. The bake tidies the image instead —
   §A fresh clone's login, and an app's first exec.
 - **`peekaboo inspect-ui --json` escapes the element listing.** The
   human-readable dump lives in `.data.text` as an escaped string, so
@@ -864,8 +860,19 @@ named the launcher.
   it, and shuts down. `verify.sh` kills nothing: it waits for the
   login's pass (its `previouslyRunningApps count:` line), fails a clone
   whose login reopened any app but Finder (naming 40-tidy.sh), and fails
-  when anything of System Settings runs before or after the drive. Its
-  `lab bare` line names the frontmost app the drive starts on.
+  when the System Settings app (`Contents/MacOS/System Settings`) runs
+  before or after the drive. Its `lab bare` line names the frontmost app
+  the drive starts on.
+- **`systemsettingsagent` alone does not fail a run** (t-rb0e,
+  2026-12-22, guest macOS 26.5). The agent lives in the same bundle, and
+  its LaunchAgent has `RunAtLoad`, so launchd starts it at every login
+  with no app behind it (`Successfully spawned systemsettingsagent[399]
+  because speculative`; it exited 12 s later). A check that matched the
+  whole bundle failed a clean clone whenever it ran in that window. In
+  t-6fqw it failed 4 of 10 clones, and where the process list was read,
+  it held the agent alone. Started by hand (`launchctl kickstart`), the
+  agent left Finder in front and opened no app. Opened by hand, the app
+  took the front.
 - Unexplained: in the first probe clone the frontmost app was
   `com.apple.AccessibilityUIServer` from 18 s after ssh to the end, the
   kill included; in the second it was none, then System Settings, then

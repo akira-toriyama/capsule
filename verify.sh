@@ -442,8 +442,8 @@ snap_bonus() {
 # what moved it (measured 2026-08-03); the recipe's pmset keeps it there.
 vmsh 'nohup caffeinate -u -t 1800 >/dev/null 2>&1 </dev/null & echo awake' >/dev/null
 
-# A bare desktop: the login reopened nothing but Finder, and nothing of
-# System Settings runs (its windows go with its processes). loginwindow
+# A bare desktop: the login reopened nothing but Finder, and the System
+# Settings app does not run (its windows go with its process). loginwindow
 # reopens every app of its persistent-apps (TAL) list once per login,
 # 1-25 s after the clone's first ssh answered (later on a loaded host).
 # An image baked before provision/40-tidy.sh listed System Settings, so
@@ -458,11 +458,14 @@ vmsh 'nohup caffeinate -u -t 1800 >/dev/null 2>&1 </dev/null & echo awake' >/dev
 tal_log() {
   vmsh "sudo -n /usr/bin/log show --last boot --style compact --predicate 'subsystem == \"com.apple.loginwindow.logging\" AND category == \"TAL\"'" 2>/dev/null
 }
-# settings_procs <when> — fail, keeping the process list, if anything of
-# System Settings runs.
+# settings_procs <when> — fail, keeping the process list, if the System
+# Settings app runs. Only the app: launchd also starts the bundle's
+# systemsettingsagent at every login (RunAtLoad). The agent neither takes
+# the front nor opens the app, and a match on the whole bundle failed any
+# clone checked while it was still up (t-rb0e).
 settings_procs() {
   local ps
-  ps="$(vmsh 'ps -axo pid=,lstart=,command= | grep "System Settings.app/Contents" | grep -v grep' 2>/dev/null || true)"
+  ps="$(vmsh 'ps -axo pid=,lstart=,command= | grep "System Settings.app/Contents/MacOS/" | grep -v grep' 2>/dev/null || true)"
   [ -z "$ps" ] && return 0
   printf '%s\n' "$ps" >"$ART/settings-$1.txt"
   fail "lab: System Settings runs $1 the drive (see $ART/settings-$1.txt)"

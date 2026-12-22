@@ -238,12 +238,11 @@ echo "consent: Screen Recording granted (ssh context)"
 # --- D. verify, tidy, snapshot -------------------------------------
 # Quit the consent UI. `osascript -e 'quit app …'` from an SSH session
 # needs its own Automation grant, so the quit silently no-opped
-# (2026-08-03); match the whole bundle, not the app process: `pkill -x
-# "System Settings"` leaves `systemsettingsagent` alive, which relaunches
-# the app within seconds. Killing it here does NOT keep it out of the
-# clones: loginwindow's persistent-apps list still names it at this
-# shutdown, and provision/40-tidy.sh (the bake's next stage) is what
-# takes it out (t-sqky).
+# (2026-08-03); the match covers the whole bundle, its agent included.
+# Killing it here does NOT keep it out of the clones: loginwindow, not the
+# agent, reopens the app at the next login, from a persistent-apps list
+# that still names it at this shutdown, and provision/40-tidy.sh (the
+# bake's next stage) is what takes it out (t-sqky).
 sshvm 'pkill -f "System Settings.app/Contents" 2>/dev/null || true'
 sleep 3
 sshvm "$pb image --mode screen --path /tmp/consent-proof.png >/dev/null 2>&1" \
