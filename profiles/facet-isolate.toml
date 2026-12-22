@@ -1,6 +1,6 @@
 # capsule profile: facet — the isolate-desktop gate. `make verify
 # PROFILE=facet-isolate`. An isolate desktop has no fixed thumbnail, so
-# facet refuses `--view grid` / `--view rail` there LOUDLY (tree only);
+# facet refuses `view --open grid` / `view --open rail` there LOUDLY (tree only);
 # this profile pins that refusal, plus the tree still rendering, as the
 # machine-side half of "everything that worked before the migration still
 # works" (facet t-2p32).

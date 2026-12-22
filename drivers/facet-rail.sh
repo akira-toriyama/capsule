@@ -7,7 +7,7 @@
 # HOST through verify.sh's helpers.
 #
 # Same two-mode binary as the tree driver: the server is launched as an
-# SSH child, and `facet --view rail` is a client-mode post over the DNC —
+# SSH child, and `facet view --open rail` is a client-mode post over the DNC —
 # fire-and-forget, idempotent, so the poll re-sends it each round. The
 # rail names its strip cells `index (label)` ("1 (Alpha)"), unlike the
 # tree's `WORKSPACE · ALPHA` headings — so a `(Alpha)` match proves the
@@ -24,7 +24,7 @@ drive() {
 
   local ok=""
   for _ in $(seq 1 10); do
-    vm "$GUEST_APP/Contents/MacOS/facet" --view rail
+    vm "$GUEST_APP/Contents/MacOS/facet" view --open rail
     ax_wait facet rail-ax 1 '(Alpha)' && { ok=1; break; }
   done
   if [ -z "$ok" ]; then

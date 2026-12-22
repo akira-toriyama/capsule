@@ -49,20 +49,20 @@ PET_OUTSET=24
 # must put the panel back.
 TREE_X=40 TREE_Y=80 TREE_W=260 TREE_H=360
 
-# summon_tree — `--view tree` is fire-and-forget over the DNC; re-send it.
+# summon_tree — `view --open tree` is fire-and-forget over the DNC; re-send it.
 summon_tree() {
   for _ in $(seq 1 10); do
-    vm "$GUEST_APP/Contents/MacOS/facet" --view tree
+    vm "$GUEST_APP/Contents/MacOS/facet" view --open tree
     ax_wait facet tree-ax 1 -i "Alpha" && return 0
   done
   return 1
 }
 
-# take_key — re-send `--view tree` (idempotent; it re-keys the tree) until
+# take_key — re-send `view --open tree` (idempotent; it re-keys the tree) until
 # the last `panelKey` line of the FACET_DEBUG log is `gained`.
 take_key() {
   for _ in $(seq 1 5); do
-    vm "$GUEST_APP/Contents/MacOS/facet" --view tree >/dev/null 2>&1
+    vm "$GUEST_APP/Contents/MacOS/facet" view --open tree >/dev/null 2>&1
     sleep 1
     app_log | grep 'panelKey ' | tail -1 | grep -q 'gained' && return 0
   done
@@ -500,7 +500,7 @@ SAMPLER
   # --- 7. inventory at the end, then the screenshot ------------------------------
   if ax_dump facet end; then inventory "$ART/end.txt" end; fi
   app_log >"$ART/app.log"
-  vm "$GUEST_APP/Contents/MacOS/facet" --view tree >/dev/null 2>&1 || true
+  vm "$GUEST_APP/Contents/MacOS/facet" view --open tree >/dev/null 2>&1 || true
   sleep 2
   snap_bonus facet-shell
 

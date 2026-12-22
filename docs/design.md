@@ -553,7 +553,7 @@ app" claim from design into measurement.
 | file | role | copy from wand, then change |
 |---|---|---|
 | `profiles/<app>.toml` | the per-app variable surface | `worktree`/`branch` → the app repo + ref; `app` → its bundle name; `build` → its package script, forced to sign ad-hoc (§An app the loop launches needs no signing identity); `fixture-dest` → the config path the app reads; `launch-env` → its debug env var |
-| `drivers/<app>-<x>.sh` | `drive()` = `launch_and_wait` (with the app's ready log line), poke, `ax_wait` + `assert_labels`, `snap_bonus` | the poke (wand: middle-click; facet: a client-mode `--view tree` invocation of the same binary) and the AX assert (the fixture's labels); everything else is the shared helpers, never a per-driver copy |
+| `drivers/<app>-<x>.sh` | `drive()` = `launch_and_wait` (with the app's ready log line), poke, `ax_wait` + `assert_labels`, `snap_bonus` | the poke (wand: middle-click; facet: a client-mode `view --open tree` invocation of the same binary) and the AX assert (the fixture's labels); everything else is the shared helpers, never a per-driver copy |
 | `fixtures/<app>-<x>.toml` | a COMPLETE app config making the GUI deterministic | declare named, unmistakable content (facet: two labeled workspaces) so the assert proves *this* config rendered, not any default |
 
 What generalized without change: the detached-worktree host build, the
@@ -591,7 +591,7 @@ What did NOT generalize — found by this run, fixed in capsule:
   on their own control channel.)*
 - **Two-mode binaries need no extra plumbing.** facet's tree is
   summoned by running the same shared bundle again in client mode
-  (`facet --view tree` posts over the DNC and exits); the DNC delivery
+  (`facet view --open tree` posts over the DNC and exits); the DNC delivery
   works fine between two SSH-spawned processes in the same user
   session. The client exits 0 whether or not a server heard it, so the
   driver's proof is always the AX assert, never the summon.
@@ -649,7 +649,7 @@ clone against facet `main` 4880c12):
 
 - **One server, three views, three profiles.** The same
   `fixtures/facet-tree.toml` serves the tree, grid and rail gates; only
-  the client-mode summon (`--view grid` / `--view rail`) and the label
+  the client-mode summon (`view --open grid` / `view --open rail`) and the label
   shape differ. The grid and rail name cells `index (label)`
   (`"1 (Alpha)"`) where the tree writes `WORKSPACE · ALPHA` headings,
   and the grid's cells sit under an `AXOpaqueProviderGrid` container —
@@ -660,7 +660,7 @@ clone against facet `main` 4880c12):
   right (RailMath "both-ends peek symmetry"), so the two-workspace
   fixture lists `"2 (Beta)"` twice. Rail asserts gate on presence,
   never on count.
-- **A refusal is a log fact, not an exit code.** `facet --view grid`
+- **A refusal is a log fact, not an exit code.** `facet view --open grid`
   on an isolate desktop exits 0 (client mode always does) and the
   server logs `error: grid view is not available on an isolate
   desktop (tree only)`; the tree keeps rendering the synthesized

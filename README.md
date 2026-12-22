@@ -76,7 +76,7 @@ windows, nothing typed by hand.
 | `facet` | AX labels: the tree sidebar lists the fixture workspaces |
 | `facet-grid` | AX labels: the grid overlay lists the fixture workspaces as `index (label)` cells |
 | `facet-rail` | AX labels: the rail strip lists the fixture workspaces as `index (label)` cells |
-| `facet-isolate` | log + AX: `--view grid` / `--view rail` are refused on an isolate desktop, the tree still renders |
+| `facet-isolate` | log + AX: `view --open grid` / `view --open rail` are refused on an isolate desktop, the tree still renders |
 | `facet-degrade` | AX geometry: by-workspace degrade tree, header-drag probe |
 | `facet-edit` | AX + keys: the tag editor (`t`) filters, a row right-click ▸ Rename replaces the selected name, Esc closes; a tree header ▸ Rename renames the workspace |
 | `facet-shell` | AX geometry + log: the tree takes key; the pets window rides the panel +24 pt and outlives deactivation; a band drag moves a passive panel, a double-click restores `[tree]`, a right-click ▸ Search opens the field; the hover preview and the DnD prediction overlays appear and go; row clicks focus their windows (same app too) |

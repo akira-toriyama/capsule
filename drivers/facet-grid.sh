@@ -7,7 +7,7 @@
 # HOST through verify.sh's helpers.
 #
 # Same two-mode binary as the tree driver: the server is launched as an
-# SSH child, and `facet --view grid` is a client-mode post over the DNC —
+# SSH child, and `facet view --open grid` is a client-mode post over the DNC —
 # fire-and-forget, idempotent, so the poll re-sends it each round. The
 # grid names its cells `index (label)` ("1 (Alpha)"), unlike the tree's
 # `WORKSPACE · ALPHA` headings, and its cells sit under an
@@ -21,7 +21,7 @@ drive() {
 
   local ok=""
   for _ in $(seq 1 10); do
-    vm "$GUEST_APP/Contents/MacOS/facet" --view grid
+    vm "$GUEST_APP/Contents/MacOS/facet" view --open grid
     ax_wait facet grid-ax 1 '(Alpha)' && { ok=1; break; }
   done
   if [ -z "$ok" ]; then
