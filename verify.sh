@@ -37,7 +37,9 @@
 #      destroyed either way, and the apps in it with it: a driver ends none
 #
 # Exit: 0 pass · 1 assertion failed · 2 usage · 3 missing prerequisite,
-# or no VM slot within CAPSULE_SLOT_WAIT.
+# or no VM slot within CAPSULE_SLOT_WAIT. Any other code is that of a
+# command that ended the loop. A run that ends with no PASS and no FAIL
+# says so.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -64,7 +66,12 @@ need swiftc "the helpers on the share are compiled on the host each run (Xcode o
 # bake is human-zero (docs/design.md §Bake result), and the .tvm route
 # needs the baker's key dir too — both were mis-read as "interactive"
 # or "just the file" before this guard spelled them out (t-cc79).
-tart list 2>/dev/null | awk -v n="$BASE" '$2 == n {found=1} END {exit !found}' || {
+#
+# `tart get` reads one VM. `tart list` reads them all, and it exits 1 and
+# lists nothing when another session deletes or clones a VM meanwhile ("The
+# file “config.json” couldn’t be opened"): 4 of 72 lists, and 0 of 35 gets,
+# beside a loop that did both (tart 2.30.6, 2026-12-23).
+tart get "$BASE" >/dev/null || {
   echo "verify: base image '$BASE' not in the local tart store — two routes" >&2
   echo "        (docs/design.md §Bootstrapping):" >&2
   echo "        make bake    # human-zero, self-contained: packer + vncdotool," >&2
@@ -74,7 +81,8 @@ tart list 2>/dev/null | awk -v n="$BASE" '$2 == n {found=1} END {exit !found}' |
   exit 3; }
 
 say()  { echo "capsule: $*"; }
-fail() { echo "capsule: FAIL — $*" >&2; VERDICT=1; return 1; }
+DECIDED=""   # set once the run has said PASS or FAIL
+fail() { echo "capsule: FAIL — $*" >&2; VERDICT=1 DECIDED=1; return 1; }
 
 # --- 1. profile -----------------------------------------------------
 pf()  { yq -p toml -o=json -r "(${1}) // \"\"" "$PROFILE"; }
@@ -208,6 +216,9 @@ RUNLOG="$ART/tart-run.log"
 
 cleanup() {
   local rc=$?
+  # `set -e` ends the loop at a command that failed outside a condition, and
+  # says nothing.
+  [ -n "$DECIDED" ] || say "no verdict — the run ended before one (exit $rc)" >&2
   if [ "${CAPSULE_KEEP:-}" = "1" ]; then
     say "CAPSULE_KEEP=1 — leaving $VM running (ssh -i ${KEY:-?} admin@${IP:-?})"
   else
@@ -223,7 +234,7 @@ cleanup() {
   fi
   exit "$rc"
 }
-vm_state() { tart list 2>/dev/null | awk -v n="$VM" '$2 == n {print $NF}'; }
+vm_state() { tart get "$VM" --format json 2>/dev/null | jq -r .State; }
 
 tart delete "$VM" 2>/dev/null || true     # a stale clone from a crashed run
 say "cloning $BASE -> $VM (APFS copy-on-write)"
@@ -265,7 +276,10 @@ tart_run_ended() {
     echo "verify: no free VM slot within $SLOT_WAIT s (CAPSULE_SLOT_WAIT), taken by: $holders" >&2
     CAPSULE_KEEP=""   # a clone that never booted holds nothing to look at
     exit 3; }
-  sleep $((left < 15 ? left : 15))
+  # Short, to win the slot from a session that polls `tart list` every 10 s:
+  # with 15 s here, one start every 19 s, two waits of 1200 s got none of the
+  # slots that came free (2026-12-22).
+  sleep $((left < 2 ? left : 2))
   start_vm
 }
 
@@ -328,9 +342,10 @@ vm()   { guest_ssh "$(q "$@")"; }
 vmsh() { guest_ssh "$1"; }
 # Exit 255 means that ssh itself failed, so it is said and counted: a driver
 # only sees a step that failed, and would report it as the app's. The command
-# is never sent again, because the guest may have run it already. fd 3 is the
-# loop's stderr, since most callers silence or capture their own; the count
-# is a file, since many callers are subshells.
+# is not sent again, because the guest may have run it already; `resend` is
+# for the ones that may run twice. fd 3 is the loop's stderr, since most
+# callers silence or capture their own; the count is a file, since many
+# callers are subshells.
 # The `exit $?` keeps the guest's shell as the command's parent. Without it
 # the shell execs the command, and ssh answers 255 for one that a signal
 # killed too: a crashed app would read as a dropped connection.
@@ -346,27 +361,37 @@ guest_ssh() {
   fi
   return "$rc"
 }
-# A copy is retried when scp itself failed (exit 255): two of four perch
-# runs died on the fixture copy with "scp: Connection closed" while
-# another session's VM was up (t-hx78; cause unmeasured). Copying the
-# same file again cannot change what the run verifies, so it is retried
-# and said; any other exit status is the copy's answer.
-scp_retry() {
-  local i rc=0
+# resend <what> <command…> — run the command, and again while its connection
+# drops (exit 255), up to 3 times, saying each. Any other exit status is the
+# command's answer. Only for a command that may run twice, such as a copy: two
+# of four perch runs died on the fixture copy with "scp: Connection closed"
+# while another session's VM was up (t-hx78; cause unmeasured), and one run
+# on the first command after the clone came up (t-spxj).
+resend() {
+  local what="$1" i rc; shift
   for i in 1 2 3; do
-    scp -q "${SSH_OPTS[@]}" "$@" && return 0
-    rc=$?
+    rc=0; "$@" || rc=$?
     [ "$rc" = 255 ] || return "$rc"
-    say "lab: scp exit 255 on attempt $i/3 ($*)"
+    say "lab: the connection dropped on attempt $i/3 ($what)" >&3
     sleep 2
   done
   return "$rc"
 }
-vmput() { scp_retry "$1" "admin@$IP:$2"; }
-vmget() { scp_retry "admin@$IP:$1" "$2"; }
+vmput() { resend "copy $1 to the clone" scp -q "${SSH_OPTS[@]}" "$1" "admin@$IP:$2"; }
+vmget() { resend "copy $1 from the clone" scp -q "${SSH_OPTS[@]}" "admin@$IP:$1" "$2"; }
 
 pb()    { vm "$PB" "$@"; }
 click() { vm "$CLICK" "$1" "$2" "${3:-middle}"; }
+
+# keys <peekaboo type args> — peekaboo in this process (no on-demand daemon)
+# with its visual feedback off: one process less that could take the focus.
+# A peekaboo error is the lab's, not the app's: it is said, with its output in
+# $ART/keys.err, so that the step that fails next is not read as the app's
+# failure.
+keys() {
+  vm env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false "$PB" type "$@" \
+    >/dev/null 2>>"$ART/keys.err" || say "lab: peekaboo type $* failed (see $ART/keys.err)"
+}
 
 # Launch the bundle as a direct child of the SSH session — never via
 # `open`. Launch Services would re-parent it to launchd and it would
@@ -383,16 +408,6 @@ launch_app() {
   [ -n "$LAUNCH_STDIN" ] && stdinq="\"\$HOME\"/$(q "$LAUNCH_STDIN")"
   while IFS= read -r e; do [ -n "$e" ] && env_kv+=("$e"); done < <(pfa '.["launch-env"]')
   # No `env` prefix at all when the profile declares no launch-env: an
-# keys <peekaboo type args> — peekaboo in this process (no on-demand daemon)
-# with its visual feedback off: one process less that could take the focus.
-# A peekaboo error is the lab's, not the app's: it is said, with its output in
-# $ART/keys.err, so that the step that fails next is not read as the app's
-# failure.
-keys() {
-  vm env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false "$PB" type "$@" \
-    >/dev/null 2>>"$ART/keys.err" || say "lab: peekaboo type $* failed (see $ART/keys.err)"
-}
-
   # empty array would otherwise quote to `env ''` and die rc=127 trying
   # to exec an empty command name (t-gsen).
   [ "${#env_kv[@]}" -gt 0 ] && envq="env $(q "${env_kv[@]}")"
@@ -411,6 +426,7 @@ poll() {
   done
   return 1
 }
+wait_proc() { poll "${2:-20}" vm pgrep -f "$1" >/dev/null 2>&1; } # <pattern> [tries]
 
 app_log() { vm cat /tmp/capsule-app.log 2>/dev/null || true; }
 
@@ -418,6 +434,7 @@ app_log() { vm cat /tmp/capsule-app.log 2>/dev/null || true; }
 front_app() {
   vmsh 'lsappinfo info -only name "$(lsappinfo front)"' 2>/dev/null | sed -E 's/.*="?([^"]*)"?$/\1/'
 }
+in_front() { [ "$(front_app)" = "$1" ]; } # <name>
 
 # AX tier — capsule's own walker, not peekaboo: `see --app` filters out
 # layer != 0 (non-activating NSPanels), and `inspect-ui` cannot descend
@@ -426,7 +443,6 @@ front_app() {
 # SwiftUI tree; same failure class as prism, t-c4pv). capsule-ax-dump
 # (helpers/ax-dump.swift, baked into the image) walks the raw
 # AXUIElement tree and sees both AppKit and SwiftUI content. Drivers
-wait_proc() { poll "${2:-20}" vm pgrep -f "$1" >/dev/null 2>&1; } # <pattern> [tries]
 # assert on the .txt; text attributes are printed quoted, so
 # `grep '"Alpha"'` matches exactly the fixture's label.
 ax_dump() { # ax_dump <app> <artifact-name> -> $ART/<name>.txt
@@ -434,22 +450,6 @@ ax_dump() { # ax_dump <app> <artifact-name> -> $ART/<name>.txt
   [ -s "$ART/$2.txt" ]
 }
 
-in_front() { [ "$(front_app)" = "$1" ]; } # <name>
-# Screenshot tier — a BONUS, never the gate: Screen Recording
-# re-confirms ~monthly on Tahoe, Accessibility is forever.
-#
-# A fresh clone answers AX ~25 s before it composites a desktop, and an
-# idle framebuffer keeps serving the BOOT SPLASH to a capture that
-# otherwise looks successful (measured 2026-08-03: 22 KB splash vs
-# >150 KB composited desktop, at 1024x768 px; 2026-09-05: a
-# full-screen near-black overlay — facet's grid / rail — composites to
-# 84-85 KB, so the floor sits between the splash and that). Retry until
-# the frame is a composited one; a still-uncomposited frame costs a
-# bonus artifact, never a false PASS.
-SNAP_MIN_BYTES=50000
-snap() { # snap <artifact-name>
-  [ "$TIER" = "screenshot" ] || { say "snap $1 skipped (verify-tier=$TIER)"; return 0; }
-  local size=0
 # ax_frames <ax-listing> <grep-arg…> — "x y w h" of each element whose line
 # matches. The walker prints whole points, negative left of the screen or
 # above it, and NaN for an element that has had no layout pass yet: that one
@@ -466,6 +466,21 @@ ax_centre() {
   echo "$((x + w / 2)) $((y + h / 2))"
 }
 
+# Screenshot tier — a BONUS, never the gate: Screen Recording
+# re-confirms ~monthly on Tahoe, Accessibility is forever.
+#
+# A fresh clone answers AX ~25 s before it composites a desktop, and an
+# idle framebuffer keeps serving the BOOT SPLASH to a capture that
+# otherwise looks successful (measured 2026-08-03: 22 KB splash vs
+# >150 KB composited desktop, at 1024x768 px; 2026-09-05: a
+# full-screen near-black overlay — facet's grid / rail — composites to
+# 84-85 KB, so the floor sits between the splash and that). Retry until
+# the frame is a composited one; a still-uncomposited frame costs a
+# bonus artifact, never a false PASS.
+SNAP_MIN_BYTES=50000
+snap() { # snap <artifact-name>
+  [ "$TIER" = "screenshot" ] || { say "snap $1 skipped (verify-tier=$TIER)"; return 0; }
+  local size=0
   for _ in $(seq 1 12); do
     pb image --mode screen --path "/tmp/snap-$1.png" >/dev/null 2>&1 \
       && vmget "/tmp/snap-$1.png" "$ART/$1.png" || return 1
@@ -528,21 +543,6 @@ ax_wait() {
   return 1
 }
 
-# assert_labels [-i] <file> <what> <pattern…> — every pattern must match
-# a line of <file> (grep BRE; `-i` for case-insensitive); the ones that
-# do not are named together in one fail. Asserting ALL fixture labels,
-# not just the poll sentinel, is what separates "the app loaded OUR
-# config" from "the app loaded some config".
-assert_labels() {
-  local ci=""
-  [ "$1" = "-i" ] && { ci=-i; shift; }
-  local file="$1" what="$2" p missing=(); shift 2
-  for p in "$@"; do
-    grep -q ${ci:+"$ci"} -- "$p" "$file" || missing+=("$p")
-  done
-  [ "${#missing[@]}" -eq 0 ] || fail "$what: ${missing[*]} (see $file)"
-}
-
 # summon_until "<arg>…" <artifact-name> <tries> <grep-arg…> — run the app's
 # binary once more as its command-line client, look at the app's AX tree once
 # (ax_wait), and repeat until the tree matches. For a command that may be sent
@@ -556,6 +556,21 @@ summon_until() {
     ax_wait "$EXE" "$name" 1 "$@" && return 0
   done
   return 1
+}
+
+# assert_labels [-i] <file> <what> <pattern…> — every pattern must match
+# a line of <file> (grep BRE; `-i` for case-insensitive); the ones that
+# do not are named together in one fail. Asserting ALL fixture labels,
+# not just the poll sentinel, is what separates "the app loaded OUR
+# config" from "the app loaded some config".
+assert_labels() {
+  local ci=""
+  [ "$1" = "-i" ] && { ci=-i; shift; }
+  local file="$1" what="$2" p missing=(); shift 2
+  for p in "$@"; do
+    grep -q ${ci:+"$ci"} -- "$p" "$file" || missing+=("$p")
+  done
+  [ "${#missing[@]}" -eq 0 ] || fail "$what: ${missing[*]} (see $file)"
 }
 
 # snap_bonus <artifact-name> — the screenshot as a BONUS: report either
@@ -575,6 +590,16 @@ reconfig() {
         exit 1" || fail "$NAME did not log '$1' within 10 s of a config save"
 }
 
+# open_calculator — Calculator in front with its window up, and its AX tree in
+# $ART/calc-ax.txt. It is on every macOS, has one window of a fixed size and
+# asks nothing, so it is what the drivers hug, label and click.
+open_calculator() {
+  vmsh 'open -a Calculator' || { fail "lab: could not open Calculator"; return 1; }
+  ax_wait Calculator calc-ax 10 '^AXWindow' \
+    || { fail "lab: Calculator never showed a window (see $ART/calc-ax.txt, $ART/calc-ax.err)"; return 1; }
+  poll 20 in_front Calculator || { fail "lab: Calculator never came to the front"; return 1; }
+}
+
 # backdrop <x> <y> <w> <h> — an empty TextEdit window with that frame: a flat
 # white surface under what the app draws, and a window with an AX target.
 backdrop() {
@@ -590,16 +615,6 @@ backdrop() {
 # the screen. One click on Allow answers it for the rest of the clone's life
 # (docs/design.md §Pixels and motion as a gate).
 answer_capture_alert() {
-# open_calculator — Calculator in front with its window up, and its AX tree in
-# $ART/calc-ax.txt. It is on every macOS, has one window of a fixed size and
-# asks nothing, so it is what the drivers hug, label and click.
-open_calculator() {
-  vmsh 'open -a Calculator' || { fail "lab: could not open Calculator"; return 1; }
-  ax_wait Calculator calc-ax 10 '^AXWindow' \
-    || { fail "lab: Calculator never showed a window (see $ART/calc-ax.txt, $ART/calc-ax.err)"; return 1; }
-  poll 20 in_front Calculator || { fail "lab: Calculator never came to the front"; return 1; }
-}
-
   local x y
   ax_wait UserNotificationCenter capture-alert 15 'title="Allow"' || {
     say "lab: no capture alert within 30 s of the first capture"
@@ -644,7 +659,9 @@ film_setup() {
 # BOOT SPLASH on its framebuffer until something wakes the display, even
 # though the session behind it already answers AX. `caffeinate -u` is
 # what moved it (measured 2026-08-03); the recipe's pmset keeps it there.
-vmsh 'nohup caffeinate -u -t 1800 >/dev/null 2>&1 </dev/null & echo awake' >/dev/null
+resend "keep the display awake" \
+  vmsh 'nohup caffeinate -u -t 1800 >/dev/null 2>&1 </dev/null & echo awake' >/dev/null \
+  || { fail "lab: could not start caffeinate in the clone (exit $?)"; exit 1; }
 
 # A bare desktop: the login reopened nothing but Finder, and the System
 # Settings app does not run (its windows go with its process). loginwindow
@@ -659,8 +676,28 @@ vmsh 'nohup caffeinate -u -t 1800 >/dev/null 2>&1 </dev/null & echo awake' >/dev
 # `--last boot`, never a time window: a clone carries its base's unified
 # log, and `--last 10m` within 10 min of 40-tidy.sh's boot returned that
 # boot's pass with its "Launching:" line as if it were this login's.
+#
+# A read takes about 1 s, but on a loaded host one took over 8 minutes
+# (2026-12-22). So the guest cuts a read off after LOG_READ_SECS, and the
+# loop gives up on the pass after LOGIN_SECS.
+LOG_READ_SECS=60
+LOGIN_SECS=600
 tal_log() {
-  vmsh "sudo -n /usr/bin/log show --last boot --style compact --predicate 'subsystem == \"com.apple.loginwindow.logging\" AND category == \"TAL\"'" 2>/dev/null
+  vmsh "sudo -n /usr/bin/perl -e 'alarm shift; exec @ARGV' $LOG_READ_SECS \
+        /usr/bin/log show --last boot --style compact --predicate 'subsystem == \"com.apple.loginwindow.logging\" AND category == \"TAL\"'" 2>/dev/null
+}
+# login_pass — read the log into TAL until the login's pass is in it. READS
+# notes the exit status of each read: 142 is one that was cut off.
+TAL="" READS=""
+login_pass() {
+  local rc
+  while :; do
+    rc=0; TAL="$(tal_log)" || rc=$?
+    READS+=" $rc"
+    grep -q 'previouslyRunningApps count:' <<<"$TAL" && return 0
+    [ $((SECONDS - LAB_T0)) -lt "$LOGIN_SECS" ] || return 1
+    sleep 2
+  done
 }
 # settings_procs <when> — fail, keeping the process list, if the System
 # Settings app runs. Only the app: launchd also starts the bundle's
@@ -675,18 +712,11 @@ settings_procs() {
   fail "lab: System Settings runs $1 the drive (see $ART/settings-$1.txt)"
 }
 LAB_T0=$SECONDS
-TAL=""
-for _ in $(seq 1 60); do
-  TAL="$(tal_log || true)"
-  grep -q 'previouslyRunningApps count:' <<<"$TAL" && break
-  sleep 2
-done
-grep -q 'previouslyRunningApps count:' <<<"$TAL" || {
-  echo "verify: the clone's login logged no persistent-apps pass within 120 s —" >&2
-  echo "        loginwindow's TAL log lines changed, or the login never finished" >&2
+# Read again after 5 s: the pass logs its "Launching:" lines 50 ms after its
+# first line.
+{ login_pass && sleep 5 && login_pass; } || {
+  fail "lab: no persistent-apps pass of the login within $LOGIN_SECS s — loginwindow's TAL log lines changed, or the login never finished (exit status of each read of the log; 142 = cut off after $LOG_READ_SECS s, 255 = ssh dropped:$READS)"
   exit 1; }
-sleep 5   # the pass logs its "Launching:" lines 50 ms after its first line
-TAL="$(tal_log || true)"
 printf '%s\n' "$TAL" >"$ART/login-reopen.log"
 REOPENED="$(sed -n 's/.*persistentAppPreLaunch\] | *Launching:\(.*\.app\), hiddenFlag:.*/\1/p' <<<"$TAL" \
               | grep -v '/Finder\.app$' | tr '\n' ' ' || true)"
@@ -695,21 +725,34 @@ settings_procs before
 FRONT="$(vmsh 'lsappinfo info -only bundleid "$(lsappinfo front)"' 2>/dev/null | sed -n 's/.*="\(.*\)"/\1/p' || true)"
 say "lab bare $((SECONDS - LAB_T0)) s after ssh — login reopened nothing but Finder; frontmost: ${FRONT:-none}"
 
-perms="$(pb permissions status --all-sources 2>&1 | awk '/local runtime/{f=1} f' || true)"
-printf '%s\n' "$perms" >"$ART/permissions.txt"
-grep -q "Accessibility (Required): Granted" <<<"$perms" \
-  || fail "fresh clone lacks the baked Accessibility grant (see $ART/permissions.txt)"
-if [ "$TIER" = "screenshot" ]; then
-  grep -q "Screen Recording (Required): Granted" <<<"$perms" \
-    || fail "fresh clone lacks Screen Recording (re-bake: the grant expires ~monthly)"
-fi
-[ "$VERDICT" = "0" ] || exit 1
+# granted <permission> — the clone's own report says so. A miss keeps the rows
+# of the TCC database beside the report, because on a loaded host a clone of a
+# good base missed the Accessibility grant once (t-4wks; cause unmeasured).
+# Without a "local runtime" part, peekaboo or the ssh failed, and nothing is
+# known about the grant.
+granted() {
+  local report; report="$(sed -n '/local runtime/,$p' "$ART/permissions.txt")"
+  grep -q "$1 (Required): Granted" <<<"$report" && return 0
+  vmsh 'sudo -n sqlite3 -readonly "/Library/Application Support/com.apple.TCC/TCC.db" \
+        "select service, client, auth_value, auth_reason, datetime(last_modified, \"unixepoch\") from access"' \
+    >"$ART/tcc.txt" 2>&1 || true
+  if [ -n "$report" ]; then
+    fail "fresh clone lacks the baked $1 grant${2:+ ($2)} (see $ART/permissions.txt, $ART/tcc.txt)"
+  else
+    fail "lab: peekaboo did not report the clone's grants (exit $PERMS_RC; see $ART/permissions.txt, $ART/tcc.txt)"
+  fi
+}
+PERMS_RC=0
+resend "read the grants" pb permissions status --all-sources >"$ART/permissions.txt" 2>&1 || PERMS_RC=$?
+granted Accessibility
+[ "$TIER" != "screenshot" ] || granted "Screen Recording" "re-bake: it expires ~monthly"
 say "clone is consented (no prompts) — driving profile '$NAME'"
 
 # Per-app fixture: config lives in the guest HOME, not on the :ro share.
 if [ -n "$FIXTURE" ] && [ -n "$FIXTURE_DEST" ]; then
-  vm mkdir -p "$(dirname "$FIXTURE_DEST")"
-  vmput "$FIXTURE" "$FIXTURE_DEST"
+  { resend "make the fixture's folder" vm mkdir -p "$(dirname "$FIXTURE_DEST")" \
+      && vmput "$FIXTURE" "$FIXTURE_DEST"; } \
+    || { fail "lab: the fixture did not reach the clone (exit $?)"; exit 1; }
   say "fixture -> ~/$FIXTURE_DEST"
 fi
 
@@ -721,6 +764,7 @@ command -v drive >/dev/null || { echo "verify: $DRIVER defines no drive()" >&2; 
 drive || VERDICT=1
 settings_procs after || true
 
+DECIDED=1
 if [ "$VERDICT" = "0" ]; then
   say "PASS — $NAME verified in a fresh clone (artifacts: $ART/)"
 else

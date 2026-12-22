@@ -923,10 +923,37 @@ for it with a count of retries:
   | `glance` | `panel presented` (GLANCE_DEBUG; logged once per launch, after the dismiss monitors are installed) |
   | `sill-prism` | none: prism logs nothing, so the driver polls its gallery's AX for as long |
 
-- **A copy that scp itself failed is retried.** Two of four perch runs
-  died on the fixture copy with `scp: Connection closed` (exit 255) while
-  another session's VM ran (t-hx78; cause not measured). `vmput` and
-  `vmget` retry an exit 255 up to three times and say each retry.
+- **A command that may run twice is sent again when its connection drops.**
+  Two of four perch runs died on the fixture copy with `scp: Connection
+  closed` (exit 255) while another session's VM ran (t-hx78; cause not
+  measured), and one run on the first command after its clone came up
+  (t-spxj). `resend` runs such a command up to three times and says each
+  drop: the copies, `caffeinate`, and the reading of the grants. A driver's
+  command is not sent again, because the guest may have run it already.
+
+Four things stopped a run on a loaded host with nothing wrong in the app or
+the clone (projects t-z720, 2026-12-23):
+
+- **One read of the login's log took over 8 minutes** (2026-12-22). It takes
+  about 1 s on a clone at rest. The guest cuts each read off after
+  `LOG_READ_SECS` (60 s), and the loop fails after `LOGIN_SECS` (600 s) with
+  the exit status of every read.
+- **`tart list` fails while another session deletes or clones a VM.** It reads
+  the config of every VM. When one goes away in between, it lists nothing and
+  exits 1 with `The file “config.json” couldn’t be opened because there is no
+  such file`. Beside a loop that cloned and deleted a VM, 4 of 72 lists
+  failed (tart 2.30.6). A gate that had reported a base as missing from the
+  tart store, with the base there (t-4wks), fits this. `verify.sh` asks `tart get` for the
+  one VM that it means: 35 of 35 answered beside the same loop.
+- **A dropped ssh ended a run without a verdict.** `set -e` ends the loop at a
+  failed command, and the exit status of a dropped ssh is 255. The loop's exit
+  trap says `no verdict` and the exit status when neither PASS nor FAIL was
+  said.
+- **A clone of a good base was refused once for a missing Accessibility grant**
+  (t-4wks). The cause is not known. The report of the grants comes over one
+  ssh, and an empty report read as a missing grant. The loop tells the two
+  apart, and on either it keeps the report (`permissions.txt`) and the rows
+  of the system's TCC database (`tcc.txt`).
 
 **Sweep on the tidied image** (2026-12-15, capsule 4e48303 and, for
 facet-shell, 21d648d; one VM at a time; host load average 16-38 before
