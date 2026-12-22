@@ -35,7 +35,8 @@ renaming a term lands in the same PR as the code change (house rule).
 - **profile** — a `profiles/<app>.toml` capturing one app's variable
   surface. `profiles/wand.toml` is the worked example.
 - **fixture** — a complete, self-contained app config used for an
-  acceptance run (e.g. `fixtures/wand-tome.toml`).
+  acceptance run (e.g. `fixtures/wand-tome.toml`). glance has no config:
+  its fixture, `fixtures/glance-panel.md`, is the text it reads on stdin.
 - **the gate** — the risk-gated bring-up experiment that preceded the
   Packer bake: prove one headless vertical slice by hand first. Passed
   2026-08-03 and superseded by `make bake`; kept as a term because
