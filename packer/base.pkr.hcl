@@ -60,7 +60,7 @@ source "tart-cli" "capsule" {
   ssh_username = "admin"
   ssh_password = "admin"
   ssh_timeout  = "300s"
-  # 1024x768 deterministic display is the tart default at run time.
+  # The display is set after this build, by provision/30-consent-core.sh.
 }
 
 build {
@@ -109,11 +109,6 @@ build {
     inline = ["sudo pmset -a displaysleep 0 disksleep 0 sleep 0"]
   }
 
-  provisioner "shell" {
-    scripts = [
-      "provision/20-display.sh",
-      # No step installs a toolchain — the gate proved the verify loop
-      # needs none in the guest (build on the host).
-    ]
-  }
+  # No step installs a toolchain — the gate proved the verify loop needs
+  # none in the guest (build on the host).
 }

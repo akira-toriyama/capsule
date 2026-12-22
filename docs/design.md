@@ -300,7 +300,7 @@ left as tribal knowledge):
    display-refit let the guest serve a 1280px-wide framebuffer while
    `tart get` still reported 1024x768, so every click coordinate was
    off. `--no-display-refit` is mandatory, and the script aborts if the
-   measured framebuffer is not a 1024x768 multiple.
+   measured framebuffer is not 1024 px wide.
 4. **Fixed sleeps cannot drive the privacy panes.** Rows render seconds
    after the window opens, and the base image restores a Terminal
    window that can sit *on top* of System Settings (the click then
@@ -328,7 +328,7 @@ base baked the same day by `make bake`.
 | profile | host | `profiles/<x>.toml` = the per-app variable surface (`yq -p toml`) |
 | build | host | detached git worktree → ad-hoc-signed `.app` |
 | stage | host | `~/.tart/capsule-stage/<x>/` — the only thing the guest sees |
-| clone | host | `tart clone` + `--display 1024x768 --no-display-refit` |
+| clone | host | `tart clone` + `--display 1024x768px --no-display-refit` (§The display) |
 | lab | guest | assert user activity, wait for the login's reopen pass, refuse a clone that reopened any app but Finder |
 | drive | host | `drivers/<x>.sh` defines `drive()`, uses the loop's helpers |
 | assert | host | AX tier gates; pixels are a bonus artifact |
@@ -380,10 +380,9 @@ what built the bundle it reuses.
   A run that never composites loses a bonus artifact, never a PASS.
 - **The VNC framebuffer width is not stable early in boot.** A capture
   taken right after `tart run` reported 1280 px on a VM pinned to
-  1024×768, settling seconds later; the same base has been observed
-  serving both 1× (1024) and 2× (2048). The consent script now *probes
-  until it settles* and only aborts if it never does — an abort on the
-  first sample turned a boot race into a failed bake.
+  1024×768, settling seconds later. The consent script *probes until it
+  settles* and only aborts if it never does — an abort on the first sample
+  turned a boot race into a failed bake.
 - **The consent flow's own alert blocks the consent flow.** Registering
   `sshd-keygen-wrapper` raises the "…would like to control this
   computer" alert, and it lands exactly on the row area (x 283–741,
@@ -1031,6 +1030,38 @@ chosen number of milliseconds after a mark.
 To take the baseline again, set `branch` in a copy of each profile to the tag
 `v12.1.0` and verify that copy. It is the last release that draws all of
 these surfaces with AppKit.
+
+### The display: 1024x768 px at 1x (t-spxj, 2026-12-22)
+
+`verify.sh` and the bake set `--display 1024x768px --no-display-refit`. The
+guest then has a display of 1024x768 points at 1x, and a point is a pixel in
+every capture. Measured with Tart 2.30.6 in fresh clones of `capsule-base`,
+one for each row, on a host whose main screen is at 2x:
+
+| `--display` | display in the guest | capture |
+|---|---|---|
+| `1024x768` | 1024x768 points at 2x | 2048x1536 px |
+| `1024x768px` | 1024x768 points at 1x | 1024x768 px |
+| `2048x1536px` | 2048x1536 points at 1x, also after a reboot | 2048x1536 px |
+
+- **A size without a unit takes the scale of the host.** Its unit is points,
+  and tart builds the guest's display from `NSScreen.main` of the host at
+  each start (`graphicsDevice` in `Sources/tart/Platform/Darwin.swift`).
+  Clones of one base came up at 1x and at 2x on the same day (2026-12-09).
+  With `px`, tart reads no screen of the host and sets 72 pixels per inch.
+  That comes from tart's source: no clone was started on a host at 1x.
+- **No setting gives 2x on every host.** A display set in `px` offered the
+  guest no 2x mode at 1024x768 or at 2048x1536, not even with
+  `DisplayResolutionEnabled` in `com.apple.windowserver` and a reboot. What
+  1x costs is detail: a line of half a point, which a Mac at 2x draws one
+  pixel wide, has no pixel of its own in a capture.
+- **The scale does not decide a gate that reads AX.** Clicks and AX frames
+  are in points. wand v11.0.0 opened the tome, opened the row context menu
+  and deleted the row in 8 rounds out of 8 in one clone at 2x, with a restart
+  of wand before each round. In rounds 1 to 4 the capture alert of §Keys into
+  an app that takes key was in front.
+- **Captures compare only at one scale.** The pictures taken at 2x before
+  this setting do not compare with the ones a run takes.
 
 ### Still unproven
 
