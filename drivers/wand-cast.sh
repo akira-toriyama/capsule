@@ -41,7 +41,7 @@ recognised() {
   end="$(vmsh "for i in \$(seq 100); do
                  grep -E 'controller: recognised|stroke aborted by tap-disable' /tmp/capsule-app.log >/tmp/strokes
                  [ \$(grep -c . /tmp/strokes) -ge $STROKES ] && exec tail -1 /tmp/strokes; sleep 0.1
-               done; exit 1")" || { fail "wand did not recognise stroke $STROKES within 10 s of its release"; return 1; }
+               done; exit 1")" || { fail "wand did not recognise stroke $STROKES within 10 s of its release"; STROKES=$((STROKES - 1)); return 1; }
   case "$end" in *aborted*) say "lab: macOS disabled wand's event tap during stroke $STROKES"; return 1 ;; esac
   [ "$1" = - ] || EXPECTED+="$1 com.apple.TextEdit"$'\n'
 }
