@@ -1004,7 +1004,8 @@ chosen number of milliseconds after a mark.
 - **The conditions are in the repo.** They are the fixture, the tables that a
   look adds to it, the strokes, the region, and an empty white TextEdit window
   under all of it, at the same frame in every run. The display is 1024x768
-  points at scale 2, and each `.film` file gives the scale of its PNGs. The
+  points. Its scale was 2 in all of these runs, and each `.film` file gives
+  it: two runs compare only at the same scale. The
   particles, the ink splatter and the ink of the `splatoon` theme are random,
   and an animated look is caught at another phase in each run.
 - **A new look can make wand stand still.** The first stroke of a process
