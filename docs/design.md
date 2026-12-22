@@ -868,10 +868,11 @@ named the launcher.
   its LaunchAgent has `RunAtLoad`, so launchd starts it at every login
   with no app behind it (`Successfully spawned systemsettingsagent[399]
   because speculative`; it exited 12 s later). A check that matched the
-  whole bundle failed a clean clone whenever it ran in that window: 4 of
-  10 clones in t-6fqw. Started by hand (`launchctl kickstart`), the agent
-  left Finder in front and opened no app. Opened by hand, the app took
-  the front.
+  whole bundle failed a clean clone whenever it ran in that window. In
+  t-6fqw it failed 4 of 10 clones, and where the process list was read,
+  it held the agent alone. Started by hand (`launchctl kickstart`), the
+  agent left Finder in front and opened no app. Opened by hand, the app
+  took the front.
 - Unexplained: in the first probe clone the frontmost app was
   `com.apple.AccessibilityUIServer` from 18 s after ssh to the end, the
   kill included; in the second it was none, then System Settings, then
