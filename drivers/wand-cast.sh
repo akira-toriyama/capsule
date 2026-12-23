@@ -7,12 +7,14 @@
 # reaches the guest through verify.sh's helpers.
 #
 # The gate: each right-button drag fires the rule of its shape, on the window
-# under its start, and a shape without a rule fires none.
+# under its start, and a shape without a rule fires none. The fire burst and
+# the fire decal are drawn where the button came up, and leave.
 #
 # The films are the other half: one stroke per look, taken at the same places
 # with the same configs on every run, so that two builds of wand can be
-# compared picture by picture. Nothing judges them. The overlay is custom-drawn
-# in one window over the whole screen, so AX has nothing to say about it.
+# compared picture by picture. Nothing judges those of the overlay. It is
+# custom-drawn in one window over the whole screen, so AX has nothing to say
+# about it.
 #
 # What stays the same between two runs, besides the fixture: the display
 # (1024x768 points; its scale is in every .film file), the white TextEdit window
@@ -52,6 +54,8 @@ recognised() {
 # wand can stand still for half a second in the middle of a stroke, and a film
 # of that shows another moment than its names say. So a hold whose picture is
 # older than the hold itself is taken again, as is a stroke that wand dropped.
+# A film that stands still after the release is not: that is also what a burst
+# that never shows looks like.
 look() {
   local name="$1" tables="$2" stroke="$3" pattern="$4" hold="$5" take; shift 5
   { cat "$FIXTURE"; printf '\n%s\n' "$tables"; } | reconfig 'controller: reload \(' || return 1
@@ -63,6 +67,27 @@ look() {
     say "$name: take $take stood still"
   done
   fail "$name: no usable take out of three (see $ART/$name.film, $ART/app.log)"
+}
+
+# changed_at_end <picture> <picture> — how many of the 100x100 px around END
+# differ between two pictures of the fire effects. END is at 420,230 in a film.
+changed_at_end() {
+  local found
+  found="$(pixels changed "$ART/fire-$1.png" "$ART/fire-$2.png" 370,180,100,100)" && echo "${found% *}"
+}
+
+# fire_effects — each effect is there, and both have left the same bare window.
+# The two baseline films had 1676 and 1865 px of burst, 918 and 1056 of decal.
+fire_effects() {
+  local burst decal fading left
+  burst="$(changed_at_end burst-up300 burst-up1000)" && decal="$(changed_at_end decal-up1500 decal-up3300)" \
+    && fading="$(changed_at_end decal-up1500 decal-up2600)" && left="$(changed_at_end burst-up1000 decal-up3300)" \
+    || { fail "the pictures of the fire effects cannot be read (see $ART/fire-*.png)"; return 1; }
+  if [ "$burst" -ge 500 ] && [ "$decal" -ge 200 ] && [ "$fading" -ge 200 ] && [ "$left" = 0 ]; then
+    say "the fire burst ($burst px) and the fire decal ($decal px) were drawn at the release, and left"
+  else
+    fail "the fire effects around the release: $burst px of burst (at least 500), $decal px of decal and $fading px of it fading (at least 200 each), $left px left over (0; see $ART/fire-*.png)"
+  fi
 }
 
 drive() {
@@ -125,6 +150,7 @@ drive() {
     printf '%s' "$EXPECTED" >"$ART/fired-expected.txt"
     fail "the drags did not fire the rules they draw (see $ART/fired.txt against $ART/fired-expected.txt, $ART/app.log)"
   fi
+  fire_effects
   say "$(find "$ART" -name 'cast-*.png' -o -name 'fire-*.png' | grep -c .) pictures: $(sed -nE 's/.*\.png ([0-9]+x[0-9]+ px, scale [0-9.]+),.*/\1/p' "$ART/cast-down.film" | head -1)"
 
   return 0

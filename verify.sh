@@ -133,13 +133,13 @@ fi
 [ -n "$DRIVER" ] || { echo "verify: profile $NAME declares no driver" >&2; exit 2; }
 [ -f "$DRIVER" ] || { echo "verify: driver not found: $DRIVER" >&2; exit 2; }
 [ -d "$WORKTREE" ] || { echo "verify: worktree not found: $WORKTREE" >&2; exit 3; }
-if [ "$VNC" = true ]; then
+if [ "$VNC" = true ] || [ "$(pf '.["reads-pictures"]')" = true ]; then
   # The venv of the bake (provision/30-consent-core.sh); its python reads the
   # pictures (helpers/pixels.py).
   VNCDO="${CAPSULE_VNCDO:-$HOME/.tart/capsule-venv/bin/vncdo}"
   VNC_PYTHON="$(dirname "$VNCDO")/python3"
   [ -x "$VNCDO" ] && "$VNC_PYTHON" -c 'import PIL' 2>/dev/null || {
-    echo "verify: profile $NAME types over VNC and needs vncdotool and pillow:" >&2
+    echo "verify: profile $NAME types over VNC or reads pictures, and needs vncdotool and pillow:" >&2
     echo "        python3 -m venv ~/.tart/capsule-venv &&" >&2
     echo "        ~/.tart/capsule-venv/bin/pip install vncdotool pillow" >&2
     echo "        (or CAPSULE_VNCDO=/path/to/vncdo, in a venv that has both)" >&2

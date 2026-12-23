@@ -1085,7 +1085,8 @@ clone, two turns of each, 2026-12-23).
 `wand-cast` draws a cast with the right button and checks which rule it
 fired. `wand` opens the tome in each of its looks and checks what AX lists.
 Both also film every look, so that two builds of wand can be compared by eye.
-Nothing judges the films.
+Nothing judges the films, except that `wand-cast` counts the pixels of the fire
+burst and the fire decal around the release and checks that both leave (t-ppa0).
 
 `film` in `verify.sh` runs a snippet in the guest while `capsule-watch film`
 records one region of the display, everything but the pointer. `capsule-click
