@@ -92,7 +92,7 @@ CAPSULE_PATCH=/path/to/break.patch make verify PROFILE=perch  # a build that is 
 
 | profile | gate |
 |---|---|
-| `wand` | AX labels: the tome panel lists the fixture rows; a row's context menu deletes that row only; the child panels that the list and both toolbars open, and `wand tome --open`, list their entries; a DnD sort moves the row. Films every look of the tome |
+| `wand` | AX labels: the tome panel lists the fixture rows; a row's context menu deletes that row only, and a group or a tome without entries is gone; the child panels that the list and both toolbars open, and `wand tome --open`, list their entries; `shortcut-badge = false` holds in a child panel; a DnD sort moves the row, in a child panel too; `wand tome --open` has no context menu. Films every look of the tome |
 | `wand-cast` | the rule that each right-button drag fires, on the window under its start; a shape without a rule fires none; the fire burst and the fire decal are drawn at its end and leave. Films the trail, the cards and the fire effects |
 | `facet` | AX labels: the tree sidebar lists the fixture workspaces |
 | `facet-grid` | AX labels: the grid overlay lists the fixture workspaces as `index (label)` cells |
