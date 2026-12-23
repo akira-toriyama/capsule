@@ -15,7 +15,7 @@
 #   2. --hud, plain — a window with no title, and the text is the fixture
 #      AS IT IS, `**` included. The same file passing both ways is what
 #      shows that the flags, not the fixture, made the difference. Esc
-#      ends it, after a click on the text gave the panel key.
+#      ends it, after a click in the margin gave the panel key.
 #   3. --height 120 — less than the text: the wheel scrolls it, and so
 #      does End after a click. ⌘W ends it.
 #   4. --sticky — a click in another app does NOT end it, a drag on the
@@ -174,8 +174,8 @@ drive() {
   fi
   fits hud || return 1
   say "hud — no title, the fixture as it is, at --at, Calculator still in front"
-  click_text
-  ends hud "Esc after a click on the text" key 53 || return 1
+  click $((AT_X + 6)) $((AT_Y + 40)) left
+  ends hud "Esc after a click in the margin" key 53 || return 1
 
   # 3. A panel shorter than its text.
   show scrolled "Capsule Alpha" --title "scrolled" --height 120 || return 1
