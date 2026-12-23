@@ -70,6 +70,26 @@ read-only share in a `--no-graphics` VM, drives it
 the pixels, and destroys the clone — no consent prompts, no host
 windows, nothing typed by hand.
 
+A profile builds `origin/main` of its app, fetched at the start of each run.
+To verify anything else, leave the profile alone and set a variable:
+
+```sh
+CAPSULE_REF=wo/topic CAPSULE_NAME=topic make verify PROFILE=facet  # a branch, pushed or not
+CAPSULE_DEPS="sill=$HOME/.tart/capsule-deps/sill" make verify PROFILE=wand  # an unreleased package
+CAPSULE_PATCH=/path/to/break.patch make verify PROFILE=perch  # a build that is broken on purpose
+```
+
+- `CAPSULE_NAME=topic` names the run `facet-topic`. Its clone, build tree,
+  stage and artifacts are its own, so it can go beside another run of `facet`.
+  It leaves the last three behind; remove them with
+  `rm -rf ~/.tart/capsule-{work,stage}/facet-topic artifacts/facet-topic`.
+- The `building` line of a run and its verdict name the ref, the commit, the
+  local packages and the patch.
+- A patched build that passes its gate exits 0, but its verdict is
+  `PATCHED BUILD, not the product: the gate is green`, never `PASS`.
+- `origin/<branch>` is fetched, and the run ends with exit 3 when that fails.
+  Any other ref, such as `main`, is built as the app's checkout has it.
+
 | profile | gate |
 |---|---|
 | `wand` | AX labels: the tome panel lists the fixture rows; a row's context menu deletes that row only; the child panels that the list and both toolbars open, and `wand tome --open`, list their entries; a DnD sort moves the row. Films every look of the tome |
