@@ -471,13 +471,12 @@ ax_centre() {
 #
 # A fresh clone answers AX ~25 s before it composites a desktop, and an
 # idle framebuffer keeps serving the BOOT SPLASH to a capture that
-# otherwise looks successful (measured 2026-08-03: 22 KB splash vs
-# >150 KB composited desktop, at 1024x768 px; 2026-09-05: a
-# full-screen near-black overlay — facet's grid / rail — composites to
-# 84-85 KB, so the floor sits between the splash and that). Retry until
-# the frame is a composited one; a still-uncomposited frame costs a
-# bonus artifact, never a false PASS.
-SNAP_MIN_BYTES=50000
+# otherwise looks successful. In captures of 1024x768 px (2026-12-23) the
+# splash is 22 KB and a desktop over 150 KB. A full-screen near-black overlay,
+# facet's grid or rail, is 29 KB, so the floor sits between the splash and
+# that. Retry until the frame is a composited one; a still-uncomposited frame
+# costs a bonus artifact, never a false PASS.
+SNAP_MIN_BYTES=25000
 snap() { # snap <artifact-name>
   [ "$TIER" = "screenshot" ] || { say "snap $1 skipped (verify-tier=$TIER)"; return 0; }
   local size=0

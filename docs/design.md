@@ -671,12 +671,13 @@ clone against facet `main` 4880c12):
   desktop (tree only)`; the tree keeps rendering the synthesized
   section as `MATCHED · <label>`. `facet-isolate` gates on the two log
   lines plus the absence of any `index (label)` cell afterwards.
-- **A full-screen near-black overlay composites to ~85 KB at
-  1024x768** — below the 100 KB "composited" floor `snap` had used, so
-  the grid / rail screenshots were reported as uncomposited splash
-  after 12 retries while being the real frame. The floor is now 50 KB
-  (splash measured 22 KB); a future overlay darker than that would
-  again cost only the bonus artifact, never a verdict.
+- **A full-screen near-black overlay is a small capture**: 29 KB for the
+  grid and the rail at 1024x768 px, and 84-85 KB at 2x. The boot splash is
+  22 KB at 1024x768 px. Twice the floor of `snap` was above the overlay, first
+  at 100 KB and then, once the display was pinned to 1x, at 50 KB. Each time
+  the real frame was reported as an uncomposited splash after 12 tries. The
+  floor is 25 KB (2026-12-23). An overlay smaller than that costs those tries
+  and a wrong line in the log, never a verdict.
 
 ### Keys into an app that takes key (facet-edit, 2026-12-15)
 
