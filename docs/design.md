@@ -962,21 +962,38 @@ often on a loaded host (projects t-z720, 2026-12-23):
   failed command, and the exit status of a dropped ssh is 255. The loop's exit
   trap says `no verdict` and the exit status when neither PASS nor FAIL was
   said.
-- **macOS on the host drops the packets of an ssh to the clone.** The kernel's
-  log names the connection, with `reason: NECP`: that is the Local Network
-  privacy of macOS. The guest repeats its answer for 18 s and gives up. The
-  ssh hears of it at its first keepalive, 40 s after the last answer, and
-  exits 255. An ssh that is still connecting ends with `Connection timed out
-  during banner exchange`. Ten connections of this Mac ended so between 08:40
-  and 09:15 on 2026-12-23, and 3 of 12 gates met one.
+- **macOS on the host drops the packets of an ssh to the clone, unless the
+  subnet of the VMs is exempt from its Local Network privacy.** The kernel's
+  log names the connection, with `reason: NECP`. The guest repeats its answer
+  for 18 s and gives up. The ssh hears of it at its first keepalive, 40 s
+  after the last answer, and exits 255. An ssh that is still connecting ends
+  with `Connection timed out during banner exchange`.
 
-  It comes in spells of minutes, in which the system logs `Got local network
-  blocked notification` for each new connection. The spell of 09:48 began when
-  `nesessionmanager` logged `Updating policies`. In it, 210 short ssh commands
-  all ended well, so few connections are lost. The app that the terminal runs
-  in is not the cause: an ssh that was its own responsible process got the
-  same notifications. This lists the drops
-  (`log` alone is a builtin in zsh):
+  Two keys of Apple's
+  [TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)
+  exempt 192.168.64.0/24 on this Mac. dotfiles declares them in
+  [`system/modules/defaults.nix`](https://github.com/akira-toriyama/dotfiles/blob/main/system/modules/defaults.nix),
+  and they take effect after a restart of the Mac. Connections dropped before
+  and after:
+
+  | exempt | period | dropped |
+  |---|---|---|
+  | no | 2026-12-23 08:40 to 09:15 | 10 (3 of 12 gates met one) |
+  | no | 2026-12-23 14:24 to 15:24 | 15 |
+  | yes | 2026-12-23 21:58 to 2026-12-24 00:50 | 0 of 3557 |
+
+  The count does not separate the exemption from the restart, which was the
+  first in five weeks. Two ssh of the last period ended while connecting, with
+  `Connection reset by peer` and no `reason: NECP` in the kernel's log. The
+  cause is not known.
+
+  Without the exemption, the drops come in spells of minutes, in which the
+  system logs `Got local network blocked notification` for each new
+  connection. The spell of 09:48 on 2026-12-23 began when `nesessionmanager`
+  logged `Updating policies`. In it, 210 short ssh commands all ended well, so
+  few connections are lost. The app that the terminal runs in is not the
+  cause: an ssh that was its own responsible process got the same
+  notifications. This lists the drops (`log` alone is a builtin in zsh):
 
   ```sh
   /usr/bin/log show --last 1h --predicate 'process == "kernel" AND eventMessage CONTAINS "reason: NECP"'
