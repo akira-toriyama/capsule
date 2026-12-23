@@ -33,15 +33,6 @@
 #      tell a live reload from a fresh read: `ax --dump` is a new
 #      process that loads the file itself.
 
-# count_log <pattern> — how many app-log lines match (grep -c, 0 when
-# none). Refreshes $ART/app.log.
-count_log() {
-  app_log >"$ART/app.log"
-  grep -c -- "$1" "$ART/app.log" || true
-}
-
-logged() { [ "$(count_log "$1")" = "$2" ]; } # <pattern> <n>
-
 # keypad_read — perch's reader labels ten elements or more in the front app.
 # HINTS is how many.
 keypad_read() {

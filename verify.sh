@@ -25,7 +25,8 @@
 #   3. stage      — the ONLY thing the guest sees: a small directory
 #      holding the bundle + fixture, shared :ro over virtiofs
 #   4. clone/run  — APFS copy-on-write clone, --no-graphics, its display
-#      pinned to 1024x768 px at 1x (docs/design.md §The display)
+#      pinned to 1024x768 px at 1x (docs/design.md §The display). A profile
+#      with `vnc = true` also gets the clone's keyboard over VNC
 #   5. drive      — profiles/<x>.toml names a drivers/<x>.sh that gets
 #      sourced and must define `drive`; it runs on the HOST and talks
 #      to the guest through the helpers below (guest stays
@@ -97,12 +98,25 @@ FIXTURE="$(pf .fixture)"
 FIXTURE_DEST="$(pf '.["fixture-dest"]')"
 TIER="$(pf '.["verify-tier"]')"
 LAUNCH_STDIN="$(pf '.["launch-stdin"]')"
+VNC="$(pf .vnc)"
 DRIVER="$(pf .driver)"
 
 [ -n "$NAME" ]   || { echo "verify: profile has no name" >&2; exit 2; }
 [ -n "$DRIVER" ] || { echo "verify: profile $NAME declares no driver" >&2; exit 2; }
 [ -f "$DRIVER" ] || { echo "verify: driver not found: $DRIVER" >&2; exit 2; }
 [ -d "$WORKTREE" ] || { echo "verify: worktree not found: $WORKTREE" >&2; exit 3; }
+if [ "$VNC" = true ]; then
+  # The venv of the bake (provision/30-consent-core.sh); its python reads the
+  # pictures (helpers/pixels.py).
+  VNCDO="${CAPSULE_VNCDO:-$HOME/.tart/capsule-venv/bin/vncdo}"
+  VNC_PYTHON="$(dirname "$VNCDO")/python3"
+  [ -x "$VNCDO" ] && "$VNC_PYTHON" -c 'import PIL' 2>/dev/null || {
+    echo "verify: profile $NAME types over VNC and needs vncdotool and pillow:" >&2
+    echo "        python3 -m venv ~/.tart/capsule-venv &&" >&2
+    echo "        ~/.tart/capsule-venv/bin/pip install vncdotool pillow" >&2
+    echo "        (or CAPSULE_VNCDO=/path/to/vncdo, in a venv that has both)" >&2
+    exit 3; }
+fi
 
 ART="artifacts/$NAME"
 rm -rf "$ART"; mkdir -p "$ART"
@@ -246,8 +260,12 @@ trap cleanup EXIT
 # coordinate silently shifts (2026-08-03).
 tart set "$VM" --display 1024x768px --no-display-refit
 
+# --no-graphics also beside --vnc-experimental: without it, tart opens the
+# server's URL on the host, in Screen Sharing (tart 2.30.6, Run.swift).
+RUN_FLAGS=(--no-graphics)
+[ "$VNC" != true ] || RUN_FLAGS+=(--vnc-experimental)
 start_vm() {
-  tart run "$VM" --no-graphics --dir="capsule:$STAGE:ro" >"$RUNLOG" 2>&1 &
+  tart run "$VM" "${RUN_FLAGS[@]}" --dir="capsule:$STAGE:ro" >"$RUNLOG" 2>&1 &
   TART_PID=$!
   RUN_T0=$SECONDS
 }
@@ -330,6 +348,11 @@ done
   echo "verify: $VM never ran an ssh command${SSH_ERR:+ (last error: $SSH_ERR)} — $RUNLOG" >&2
   exit 1; }
 say "clone up at $IP"
+if [ "$VNC" = true ]; then
+  # vnc://:<password>@127.0.0.1:<port>, new at each start of the VM.
+  VNC_URL="$(sed -nE 's#.*(vnc://:[^@]+@127\.0\.0\.1:[0-9]+).*#\1#p' "$RUNLOG" | tail -n 1)"
+  [ -n "$VNC_URL" ] || { echo "verify: tart run printed no VNC URL ($RUNLOG)" >&2; exit 1; }
+fi
 
 # --- guest helpers (the driver's whole vocabulary) ------------------
 PB="/Users/admin/peekaboo/bin/peekaboo"
@@ -402,6 +425,25 @@ keys() {
     >/dev/null 2>>"$ART/keys.err" || say "lab: peekaboo type $* failed (see $ART/keys.err)"
 }
 
+# press <key>… — one after the other on the VM's own keyboard, for a profile
+# with `vnc = true`: nothing in the guest has to post them. The names are
+# vncdo's: g, bsp, esc, enter, shift-space; `alt` is Command and `meta` is
+# Option. A failure is the lab's: it is said, and the caller gives the verdict.
+press() {
+  local k actions=() pass="${VNC_URL#vnc://:}" rc=0
+  # Not vncdo's `key`, which releases a key in the instant that it presses it.
+  for k in "$@"; do actions+=(keydown "$k" keyup "$k"); done
+  "$VNCDO" --delay 120 --timeout 60 -s "127.0.0.1::${VNC_URL##*:}" -p "${pass%%@*}" "${actions[@]}" \
+    2>>"$ART/vnc.err" || rc=$?
+  [ "$rc" = 0 ] || say "lab: vncdo ${actions[*]} failed (exit $rc; see $ART/vnc.err)" >&2
+  return "$rc"
+}
+# screen <artifact-name> — the whole screen, in $ART/<name>.png. Taken in the
+# guest: a picture from the VNC server can be minutes old (docs/design.md §Keys
+# over VNC). The first one raises the alert of answer_capture_alert.
+screen() { vm /usr/sbin/screencapture -x "/tmp/$1.png" && vmget "/tmp/$1.png" "$ART/$1.png"; }
+pixels() { "$VNC_PYTHON" helpers/pixels.py "$@"; }
+
 # Launch the bundle as a direct child of the SSH session — never via
 # `open`. Launch Services would re-parent it to launchd and it would
 # lose the sshd-keygen-wrapper TCC responsibility that carries the baked
@@ -438,6 +480,13 @@ poll() {
 wait_proc() { poll "${2:-20}" vm pgrep -f "$1" >/dev/null 2>&1; } # <pattern> [tries]
 
 app_log() { vm cat /tmp/capsule-app.log 2>/dev/null || true; }
+# count_log <pattern> — how many lines of the app log match, 0 for none. The
+# log it counted in stays in $ART/app.log.
+count_log() {
+  app_log >"$ART/app.log"
+  grep -c -- "$1" "$ART/app.log" || true
+}
+logged() { [ "$(count_log "$1")" = "$2" ]; } # <pattern> <n>
 
 # front_app — the frontmost app's name, or empty.
 front_app() {
@@ -756,6 +805,11 @@ resend "read the grants" pb permissions status --all-sources >"$ART/permissions.
 granted Accessibility
 [ "$TIER" != "screenshot" ] || granted "Screen Recording" "re-bake: it expires ~monthly"
 say "clone is consented (no prompts) — driving profile '$NAME'"
+if [ "$VNC" = true ]; then
+  # A guest that stalls between a key's down and its up repeats the key.
+  vmsh 'hidutil property --set "{\"HIDInitialKeyRepeat\":100000000000,\"HIDKeyRepeat\":100000000000}"' >/dev/null \
+    || { fail "lab: the clone's key repeat could not be turned off"; exit 1; }
+fi
 
 # Per-app fixture: config lives in the guest HOME, not on the :ro share.
 if [ -n "$FIXTURE" ] && [ -n "$FIXTURE_DEST" ]; then
