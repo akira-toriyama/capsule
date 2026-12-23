@@ -68,6 +68,5 @@ drive() {
 
   say "daemon consented + fixture loaded — ax_granted, 2/0 bindings, names match"
 
-  vm pkill -f "/Contents/MacOS/chord" >/dev/null 2>&1 || true
   return 0
 }

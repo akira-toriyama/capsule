@@ -48,11 +48,6 @@ REST_CPU_MAX=3.0
 
 HALO_PID="" CALC_PID="" EDIT_PID=""
 
-# An ssh whose connection dies has to end. This driver makes about a hundred
-# of them, and one waited 9 minutes on a connection that the guest had
-# already dropped (2026-12-22; why it dropped is not known).
-SSH_OPTS+=(-o ServerAliveInterval=5 -o ServerAliveCountMax=3)
-
 # watch_ring <name> <seconds> <guest-snippet> <x,y>… — record the points into
 # $ART/<name>.px with `capsule-watch pixels`, and run the snippet in the guest
 # 0.3 s after the recording is live.
@@ -203,21 +198,22 @@ look() {
 # the line; and the outer edge of an 8 pt square corner.
 corner() { printf '%d,%d %d,%d %d,%d' $(($1 - 2)) $(($2 - 2)) $(($1 - 4)) $(($2 - 4)) $(($1 - 7)) $(($2 - 7)); }
 
-# cpu <seconds> — halo's CPU time over them, in % of one core.
+# cpu <seconds> — halo's CPU time over them, in % of one core. Of a reading
+# that was sent again, the last two lines count; exit 1 without two readings.
 cpu() {
-  vmsh "ps -o time= -p $HALO_PID; sleep $1; ps -o time= -p $HALO_PID" \
-    | awk -v s="$1" '{ split($1, m, ":"); t[NR] = m[1] * 60 + m[2] } END { printf "%.1f\n", 100 * (t[2] - t[1]) / s }'
+  resend "read halo's CPU time" vmsh "ps -o time= -p $HALO_PID; sleep $1; ps -o time= -p $HALO_PID" \
+    | awk -v s="$1" '{ split($1, m, ":"); t[NR] = m[1] * 60 + m[2] }
+                     END { if (NR < 2) exit 1; printf "%.1f\n", 100 * (t[NR] - t[NR - 1]) / s }'
 }
 
 drive() {
   stage_helper window-watch.swift capsule-watch || { fail "no capsule-watch"; return 1; }
 
   # Two windows of two apps, side by side, both clear of each other's ring.
-  vmsh 'echo capsule >/tmp/ring.txt; open -a Calculator; open -a TextEdit /tmp/ring.txt'
-  wait_proc 'MacOS/Calculator' && wait_proc 'MacOS/TextEdit' || { fail "Calculator or TextEdit never started"; return 1; }
+  open_calculator || return 1
+  vmsh 'echo capsule >/tmp/ring.txt; open -a TextEdit /tmp/ring.txt'
+  ax_wait TextEdit edit-ax 10 '^AXWindow' || { fail "lab: TextEdit never showed a window"; return 1; }
   CALC_PID="$(vm pgrep -x Calculator)" EDIT_PID="$(vm pgrep -x TextEdit)"
-  ax_wait Calculator calc-ax 10 '^AXWindow' && ax_wait TextEdit edit-ax 10 '^AXWindow' \
-    || { fail "Calculator or TextEdit never showed a window"; return 1; }
   # Any process with a window raises the alert, so halo need not be up yet.
   vm "$SHARE/capsule-watch" pixels "$CALC_PID" 1 0,0 >"$ART/first-capture.px" 2>&1 \
     || { fail "capsule-watch cannot capture (see $ART/first-capture.px)"; return 1; }
@@ -364,10 +360,10 @@ drive() {
 
   # --- 8. cost --------------------------------------------------------------
   local rest pets
-  pets="$(cpu 10)"
+  pets="$(cpu 10)" || { fail "8. no CPU time of halo: it ended, or ssh dropped"; return 1; }
   config '' || return 1
   sleep 1
-  rest="$(cpu 20)"
+  rest="$(cpu 20)" || { fail "8. no CPU time of halo: it ended, or ssh dropped"; return 1; }
   if awk -v c="$rest" -v m="$REST_CPU_MAX" 'BEGIN { exit !(c <= m) }'; then
     say "8. halo at rest: $rest% of a core over 20 s (at most $REST_CPU_MAX%); with pets: $pets%"
   else
@@ -376,8 +372,5 @@ drive() {
 
   app_log >"$ART/app.log"
   snap_bonus halo-ring
-  vm pkill -f "/Contents/MacOS/halo" >/dev/null 2>&1 || true
-  vm pkill -x Calculator >/dev/null 2>&1 || true
-  vm pkill -x TextEdit >/dev/null 2>&1 || true
   return "$VERDICT"
 }

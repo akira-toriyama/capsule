@@ -41,8 +41,11 @@ glance_state() {
   vmsh "pgrep -f '[/]Contents/MacOS/glance' >/dev/null && echo running || echo gone" 2>/dev/null || true
 }
 
+glance_gone() { [ "$(glance_state)" = gone ]; }
+
 # frame_of <ax-file> <role> — "x y w h" of the first element with that role.
-# A text's value spans lines, so its frame is not on the line of its role.
+# A text's value spans lines, so its frame is not on the line of its role and
+# ax_frame does not find it.
 frame_of() {
   perl -0777 -ne "print \"\$1 \$2 \$3 \$4\n\" if /^ *$2\\b.*? at \\((-?\\d+),(-?\\d+)\\) (\\d+)x(\\d+)\$/ms" "$1"
 }
@@ -56,16 +59,15 @@ MARGIN=14   # above and below the text (glance's Defaults.textInsetY)
 # with the flags, wait until its AX tree carries the label, and check that
 # Calculator kept the front and that the panel starts at --at.
 show() {
-  local name="$1" label="$2" front wx wy; shift 2
+  local name="$1" label="$2" wx wy; shift 2
   launch_and_wait "$GLANCE_PROC" "glance ($name)" "panel presented" "${AT[@]}" "$@" || return 1
   ax_wait glance "$name" 10 -F -- "$label" || {
     app_log >"$ART/$name.log"
     fail "$name: the panel never showed '$label' (see $ART/$name.txt, $ART/$name.log)"
     return 1
   }
-  front="$(front_app)"
-  [ "$front" = "Calculator" ] || {
-    fail "$name: '$front' is in front with the panel up, want Calculator"
+  in_front Calculator || {
+    fail "$name: '$(front_app)' is in front with the panel up, want Calculator"
     return 1
   }
   read -r wx wy _ < <(frame_of "$ART/$name.txt" AXWindow)
@@ -116,7 +118,7 @@ click_text() { click $((AT_X + 60)) $((AT_Y + 32 + MARGIN + 8)) left; }
 click_calculator() {
   local x y h
   ax_dump Calculator calc-ax || { fail "$1: no AX dump of Calculator (see $ART/calc-ax.err)"; return 1; }
-  read -r x y _ h < <(frame_of "$ART/calc-ax.txt" AXWindow) \
+  read -r x y _ h < <(ax_frame "$ART/calc-ax.txt" '^AXWindow') \
     || { fail "$1: no Calculator window to click (see $ART/calc-ax.txt)"; return 1; }
   click $((x + 4)) $((y + h / 2)) left || { fail "$1: capsule-click failed"; return 1; }
 }
@@ -127,29 +129,21 @@ ends() {
   local name="$1" what="$2"; shift 2
   [ "$(glance_state)" = running ] || { fail "$name: glance ended before $what"; return 1; }
   "$@" || { fail "$name: could not send $what"; return 1; }
-  for _ in $(seq 1 10); do
-    [ "$(glance_state)" = gone ] && break
-    sleep 1
-  done
-  app_log >"$ART/$name.log"
-  [ "$(glance_state)" = gone ] || {
+  poll 10 glance_gone || {
+    app_log >"$ART/$name.log"
     fail "$name: glance still runs 10 s after $what (see $ART/$name.log)"
     return 1
   }
+  app_log >"$ART/$name.log"
   say "$name — $what ended the process"
 }
 
 drive() {
   local ax y x wx wy
 
-  # The app that must keep the front. Wait until it HAS the front: a
-  # launch before that would make the focus gate measure the race.
-  vmsh 'open -a Calculator' || { fail "could not open Calculator"; return 1; }
-  for _ in $(seq 1 20); do
-    [ "$(front_app)" = "Calculator" ] && break
-    sleep 1
-  done
-  [ "$(front_app)" = "Calculator" ] || { fail "Calculator never came to the front"; return 1; }
+  # The app that must keep the front. It has the front before the launch:
+  # otherwise the focus gate would measure the race.
+  open_calculator || return 1
 
   # 1. Titled panel, Markdown rendered.
   show titled "Capsule Alpha" --title "capsule glance" --markdown || return 1
@@ -182,7 +176,7 @@ drive() {
   y="$(text_y scrolled)"
   vm "$CLICK" wheel $((AT_X + 60)) $((AT_Y + 80)) 3
   y="$(moves scrolled "$y")" || return 1
-  [ "$(front_app)" = "Calculator" ] || { fail "scrolled: the wheel took the front from Calculator"; return 1; }
+  in_front Calculator || { fail "scrolled: the wheel took the front from Calculator"; return 1; }
   click_text
   key 119
   y="$(moves scrolled "$y")" || return 1
@@ -205,11 +199,7 @@ drive() {
 
   # 5. Auto-close. No AX here: the panel is gone before a dump would come.
   launch_and_wait "$GLANCE_PROC" "glance (auto-close)" "panel presented" "${AT[@]}" --auto-close 1 || return 1
-  for _ in $(seq 1 10); do
-    [ "$(glance_state)" = gone ] && break
-    sleep 1
-  done
-  [ "$(glance_state)" = gone ] || { fail "auto-close: glance still runs 10 s after --auto-close 1"; return 1; }
+  poll 10 glance_gone || { fail "auto-close: glance still runs 10 s after --auto-close 1"; return 1; }
   say "auto-close — ended by itself"
 
   # The picture comes after the last gate: a capture raises an alert that
@@ -220,7 +210,5 @@ drive() {
   launch_and_wait "$GLANCE_PROC" "glance (picture, HUD)" "panel presented" \
     --hud --at 580 340 || return 1
   snap_bonus glance-panels
-  vm pkill -f "$GLANCE_PROC" >/dev/null 2>&1 || true
-  vm pkill -x Calculator >/dev/null 2>&1 || true
   return 0
 }

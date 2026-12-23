@@ -127,6 +127,5 @@ drive() {
   fi
   say "$(find "$ART" -name 'cast-*.png' -o -name 'fire-*.png' | grep -c .) pictures: $(sed -nE 's/.*\.png ([0-9]+x[0-9]+ px, scale [0-9.]+),.*/\1/p' "$ART/cast-down.film" | head -1)"
 
-  vm pkill -f "/Contents/MacOS/wand" >/dev/null 2>&1 || true
   return 0
 }
