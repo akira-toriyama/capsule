@@ -93,7 +93,7 @@ CAPSULE_PATCH=/path/to/break.patch make verify PROFILE=perch  # a build that is 
 | profile | gate |
 |---|---|
 | `wand` | AX labels: the tome panel lists the fixture rows; a row's context menu deletes that row only; the child panels that the list and both toolbars open, and `wand tome --open`, list their entries; a DnD sort moves the row. Films every look of the tome |
-| `wand-cast` | the rule that each right-button drag fires, on the window under its start; a shape without a rule fires none. Films the trail, the cards and the fire effects |
+| `wand-cast` | the rule that each right-button drag fires, on the window under its start; a shape without a rule fires none; the fire burst and the fire decal are drawn at its end and leave. Films the trail, the cards and the fire effects |
 | `facet` | AX labels: the tree sidebar lists the fixture workspaces |
 | `facet-grid` | AX labels: the grid overlay lists the fixture workspaces as `index (label)` cells |
 | `facet-rail` | AX labels: the rail strip lists the fixture workspaces as `index (label)` cells |
@@ -116,10 +116,11 @@ Every `screenshot` profile, which is all of them but `chord`, fails before
 it drives anything when the clone lacks the Screen Recording grant. The
 grant expires about once a month, and a re-bake renews it. With the grant in
 place, a bonus picture that cannot be taken fails nothing.
-The gate of `halo-ring` and `perch-keys` is pixels. `halo-ring` samples them
-many times a second. `perch-keys` takes single pictures and finds the pills in them.
-`wand` and `wand-cast` record films that nothing judges, for a comparison by
-eye ([docs/design.md](docs/design.md) §Films of a gesture).
+The gate of `halo-ring` and `perch-keys` is pixels, and so is part of
+`wand-cast`'s. `halo-ring` samples them many times a second. `perch-keys` takes
+single pictures and finds the pills in them. `wand` and `wand-cast` record films
+for a comparison by eye, and only those of the fire effects are judged
+([docs/design.md](docs/design.md) §Films of a gesture).
 
 **The app inherits the ssh-context Accessibility grant**, even when it
 is signed ad-hoc, so there is no per-app TCC bake and no signing
@@ -153,5 +154,6 @@ Host: `tart` 2.30+ on an Apple-silicon Mac (macOS 15+), `peekaboo`
 parsed host-side so the guest stays toolchain-free), `swiftc` (Xcode or the
 Command Line Tools; the helpers that ride the share are compiled each run).
 Baking additionally needs `packer`. Baking and the profiles with `vnc = true`,
-whose keys go over VNC, need `vncdotool` + `pillow` in a venv at
+whose keys go over VNC, or `reads-pictures = true`, whose pictures are read on
+the host, need `vncdotool` + `pillow` in a venv at
 `~/.tart/capsule-venv` (override with `CAPSULE_VNCDO`).
