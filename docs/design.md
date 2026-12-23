@@ -1202,8 +1202,8 @@ of 30 to 142 on the host:
   the press at `cghidEventTap` and never at `cgSessionEventTap`; the release
   arrived. Calculator got none of 10 clicks, and none of 3 from `--nudge`,
   which posts the same way. With the key handled after the callback, as drag
-  mode does (`KeyTap(answersLater: true)`), it got 6 of 6. So the driver reads
-  the click from perch's log, and does not ask Calculator for it.
+  mode does (`KeyTap(answersLater: true)`), it got 6 of 6. perch#237 handles
+  every key that way, so the driver asks Calculator for the digit.
 
 ### Still unproven
 
