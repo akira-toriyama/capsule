@@ -757,15 +757,15 @@ added five:
   watched, 10 s or more. So the first click of the driver's preview step only
   raises the alert, `answer_capture_alert` answers it, and the assert is on a
   second click.
-- **facet's tree stops seeing the pointer after the driver's menu step.** A
-  capsule-click pointer move onto a row logs facet's `tree hover`, with the
-  panel keyed or passive, and still does after the band's drag and
-  double-click. Once the right-click menu of the band has opened the search
-  field, no move logs it, also after Escape and with the panel passive
-  (2026-12-22, facet 5149221, one clone). Unproven whether the menu or the
-  search field stops it, and whether a person's pointer behaves the same.
-  facet-shell opens that menu in step 3, so its step 6 previews through
-  facet's keyboard cursor and only says the hover.
+- **Opening the search field from the band's menu could end the tree's
+  hover, so step 6 asserts it.** On facet `main` 7d721e2 (2026-12-23, two
+  clones, three capsule-click moves onto rows per case) every move logged
+  facet's `tree hover` after the menu was opened and closed, and after the
+  search field was opened with `s` and closed. No move logged it once Search
+  was picked in the menu, also after Escape. In the same cases with facet
+  t-97k7 (facet#540), which draws the panel in one hosting view, every move logged
+  it (one clone). The driver opens the menu's Search in step 3, so its pointer
+  move in step 6 is the case that failed.
 - **peekaboo's drag ends before the app has handled it.** facet logged the
   release and its `rwdrag commit` seconds after the peekaboo process exited,
   and the prediction veil was up for only 2-3 s, less than one host-side

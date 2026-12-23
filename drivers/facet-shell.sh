@@ -19,14 +19,16 @@
 #   3. the band, on a PASSIVE panel: a drag moves the panel on the first
 #      click, a double-click puts it back to [tree]; on a keyed panel a
 #      right-click opens the desktop menu, whose Search opens the field
-#                                                   — the band's hosting view
+#                                                   — the panel's mouse monitor
 #   4. dragging a tiled TextEdit window shows the prediction overlay over the
 #      tiles, and it goes away on release           — OverlayShell (DnD veil)
 #   5. a row click on a passive tree wakes it (facet's R12), the second
 #      focuses its window, between two windows of one app
 #                                                   — the panel never holds key
 #                                                     or main while focusing
-#   6. the keyboard cursor on a window row of the inactive workspace shows
+#   6. a pointer move over a row reaches the tree, after step 3 opened and
+#      closed the search field                      — SwiftUI's hover tracking;
+#      the keyboard cursor on a window row of the inactive workspace shows
 #      the preview overlay beside the panel         — OverlayShell (preview)
 #   7. every facet window on screen is listed in windows-*.txt (a 500x500
 #      window nobody could name was seen in t-2d89's run); said, not failed
@@ -65,6 +67,9 @@ tiled_on() {
 }
 
 tiled() { [ "$(tiled_on "$1")" = "$2" ]; } # <ws> <n>
+
+# hovered_since <n> — facet has logged more than <n> `tree hover` lines.
+hovered_since() { [ "$(app_log | grep -c 'tree hover' || true)" -gt "$1" ]; }
 
 # focus_ws <n> — `workspace --focus <n>`, then wait for facet's
 # `native: switchWorkspace … -> …` line.
@@ -411,12 +416,12 @@ SAMPLER
   # preview, as it does for any app that takes key: polling faster for the
   # preview of the first click only races the alert.
   #
-  # The preview follows the hovered row, else the keyboard cursor. After the
-  # menu of step 3 no pointer move reaches the tree's `.onHover`
-  # (docs/design.md), so the hover is only said. The asserted source is the
-  # cursor: a click on green-1's row of the passive tree wakes it and parks the
-  # cursor there (R12, see step 5), and the cursor on a window of the inactive
-  # workspace previews it.
+  # The preview follows the hovered row, else the keyboard cursor. The hover is
+  # asserted on facet's `tree hover` line: opening the search field in step 3
+  # once ended it for the rest of the run (docs/design.md). The preview's
+  # asserted source is the cursor: a click on green-1's row of the passive tree
+  # wakes it and parks the cursor there (R12, see step 5), and the cursor on a
+  # window of the inactive workspace previews it.
   tree_passive || say "lab?: the tree is not passive before step 6 (last nav line: $(last_nav_line))"
   ax_dump facet rows || { failed_log; fail "AX dump of the tree rows failed"; return 1; }
   read -r gx gy <<<"$(ax_centre "$ART/rows.txt" -i green-1)"
@@ -426,11 +431,10 @@ SAMPLER
     local hovers
     hovers=$(app_log | grep -c 'tree hover' || true)
     lclick "$gx" "$gy" move
-    sleep 2
-    if [ "$(app_log | grep -c 'tree hover' || true)" -gt "$hovers" ]; then
-      say "6. (said) the pointer move over green-1 reached facet's hover"
+    if poll 5 hovered_since "$hovers"; then
+      say "6. after the search of step 3, a pointer move over green-1 still reached the tree's hover"
     else
-      say "lab: the pointer move over green-1 logged no 'tree hover' (expected after step 3's menu, docs/design.md)"
+      fail "6. the pointer move over green-1 logged no 'tree hover' after step 3 opened and closed the search field"
     fi
     lclick "$gx" "$gy" left
     answer_capture_alert || { failed_log; return 1; }
