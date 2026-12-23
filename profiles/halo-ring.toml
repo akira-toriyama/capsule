@@ -8,6 +8,10 @@
 # the AppKit ring first (halo 4694c08), and it knows nothing of how the ring
 # is drawn.
 #
+# Start it at a load average below 20 on the host. Of three runs with halo
+# 074a190 (2026-12-23), one started below 20 and passed, one at 42 to 66
+# filmed a flash of 1766 ms, and one failed at steps 6 and 7.
+#
 # Style: taplo's default (one space around `=`, comments on their own
 # line). The fleet's taplo CI enforces it.
 

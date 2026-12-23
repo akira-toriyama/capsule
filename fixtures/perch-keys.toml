@@ -1,0 +1,51 @@
+# capsule gate fixture — perch, the keys and what each one changes on screen.
+#
+# drivers/perch-keys.sh works out where each label's pill is and what colour
+# it has, so what follows is chosen for it:
+#   - prioritise-center = false: labels go out in the order of `ax --dump`,
+#     and in the grid row by row.
+#   - the alphabet has 9 letters: Calculator's 21 buttons and the 72 cells
+#     need two-letter labels, so a first letter narrows.
+#   - the theme's pill and accent colours are on nothing else in the clone, and
+#     the pills are opaque.
+#   - no effect moves a pill.
+#   - 8 x 9 cells: the centre of one of them is on a digit of Calculator.
+
+[hotkey]
+active = "shift+space"
+cancel = "esc"
+
+[labels]
+alphabet = "asdfjklgh"
+prioritise-center = false
+
+[overlay]
+theme = "capsule"
+accent = "system"
+pill-shape = "pill"
+font-size = 15
+blur-enabled = false
+anim-enabled = true
+peek-key = "space"
+show-modifier-badge = "off"
+
+[overlay.themes.capsule]
+pill-bg = "#c000c0"
+pill-bg-alpha = 1.0
+accent = "#00ff00"
+text = "#ffffff"
+font = "mono"
+
+[overlay.effect]
+appear = "off"
+match = "off"
+unmatch = "off"
+narrow = "off"
+
+[grid]
+cols = 8
+rows = 9
+
+[behavior]
+auto-click-on-unique = false
+roles = ["Button"]

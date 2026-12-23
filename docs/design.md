@@ -553,7 +553,7 @@ app" claim from design into measurement.
 
 | file | role | copy from wand, then change |
 |---|---|---|
-| `profiles/<app>.toml` | the per-app variable surface | `worktree`/`branch` → the app repo + ref; `app` → its bundle name; `build` → its package script, forced to sign ad-hoc (§An app the loop launches needs no signing identity); `fixture-dest` → the config path the app reads; `launch-env` → its debug env var; `launch-stdin` → for an app that shows its input (glance), the guest file it gets on stdin |
+| `profiles/<app>.toml` | the per-app variable surface | `worktree`/`branch` → the app repo + ref; `app` → its bundle name; `build` → its package script, forced to sign ad-hoc (§An app the loop launches needs no signing identity); `fixture-dest` → the config path the app reads; `launch-env` → its debug env var; `launch-stdin` → for an app that shows its input (glance), the guest file it gets on stdin; `vnc` → `true` for a driver that types with `press` |
 | `drivers/<app>-<x>.sh` | `drive()` = `launch_and_wait` (with the app's ready log line), poke, `ax_wait` + `assert_labels`, `snap_bonus` | the poke (wand: middle-click; facet: `summon_until`, a client-mode `view --open tree` invocation of the same binary) and the AX assert (the fixture's labels); everything else is the shared helpers, never a per-driver copy. Flags for the app follow the ready line in `launch_and_wait` |
 | `fixtures/<app>-<x>.toml` | a COMPLETE app config making the GUI deterministic | declare named, unmistakable content (facet: two labeled workspaces) so the assert proves *this* config rendered, not any default |
 
@@ -1145,6 +1145,50 @@ one for each row, on a host whose main screen is at 2x:
   opened the row context menu and deleted the row in 8 rounds out of 8 in one
   clone at 2x, with a restart of wand before each round. In rounds 1 to 4 the
   capture alert of §Keys into an app that takes key was in front.
+
+### Keys over VNC (perch-keys, t-4tv6, 2026-12-23)
+
+A profile with `vnc = true` types on the VM's own keyboard, from the host,
+through the VNC server of `tart run --no-graphics --vnc-experimental` and
+`vncdotool` 1.3.0. Measured with perch f4d4663 in one clone, at a load average
+of 30 to 142 on the host:
+
+- **With both flags, tart opens no window on the host.** tart 2.30.6 opens the
+  `vnc://` URL in Screen Sharing only without `--no-graphics`, and otherwise
+  prints it (`Sources/tart/Commands/Run.swift`). `verify.sh` reads it from
+  `tart-run.log`.
+- **A picture from the VNC server can be minutes old.** It kept perch's pill
+  from 02:27 while the guest's clock went to 02:29 and `screencapture` in the
+  guest showed the screen without it. A picture taken about a minute later was
+  a new one. So `screen` runs `screencapture` in the guest, after
+  `answer_capture_alert`.
+- **A second picture on one VNC connection may never come.** After `key 9
+  capture`, the next `capture` got no answer within 8 s, in 6 runs of 6.
+- **A held key repeats when the guest stalls.** `press` holds a key for the
+  120 ms between two `vncdo` actions. In one run hint mode took a single `g` as
+  `gg` and pressed that label. `hidutil property --set` with a long
+  `HIDInitialKeyRepeat` stops it at once: a `g` held for 1.5 s was one letter
+  with it, and `gg` without it. `verify.sh` sets it for a profile with
+  `vnc = true`.
+- **The desktop is not a constant background.** Its widgets redraw themselves:
+  the weather and the date differed in two pictures 20 s apart. The driver puts
+  an empty window under the test and leaves the menu bar and the Dock out of
+  the comparison.
+- **A key can go past perch after a stall.** The window server turns a key tap
+  off when its app does not answer in time. With perch stopped for 3 s during a
+  letter (`kill -STOP`), perch took the letter late, the Backspace after it
+  went to Calculator, and the Esc after that ended the mode, in 3 runs of 3.
+  The same Backspace was lost with no `kill` when the grid narrowed for the
+  first time, while perch compiled code for the GPU for 2.5 s. The driver
+  therefore narrows hint mode and the grid once before their keys count.
+- **A click posted inside a key tap's callback loses its press.** perch
+  (55fbb06) posts the click of `--grid` before the callback of the label's last
+  key has returned, and swallows that key. Listen-only taps in the guest saw
+  the press at `cghidEventTap` and never at `cgSessionEventTap`; the release
+  arrived. Calculator got none of 10 clicks, and none of 3 from `--nudge`,
+  which posts the same way. With the key handled after the callback, as drag
+  mode does (`KeyTap(answersLater: true)`), it got 6 of 6. So the driver reads
+  the click from perch's log, and does not ask Calculator for it.
 
 ### Still unproven
 
