@@ -346,20 +346,33 @@ apps that it started: the loop destroys the clone with them.
 
 **Build in a detached worktree, not in the app's checkout.** The loop
 does `git worktree add --detach ~/.tart/capsule-work/<x>` and builds
-there, so it can pin any local ref — including an unpushed branch,
-since worktrees share the object store — without checking anything out
-in the tree a human or another session has open. That was one of the
+there, so it can build any ref of the app repo — including an unpushed
+branch, since worktrees share the object store — without checking anything
+out in the tree a human or another session has open. That was one of the
 original reasons for capsule (a parallel session's `main` checkout
 silently swapped the binary under a running acceptance test), and it
 would have been reintroduced by a `git checkout` in the shared tree.
-The cost is that **uncommitted work is not verified** — commit first.
+The cost is that **uncommitted work is not verified** — commit first, or
+hand it over as a patch (`CAPSULE_PATCH`).
+
+**A profile builds `origin/main`, and the loop fetches it first.** The
+profiles named the local `main` until 2026-12-23. No one keeps that branch up
+to date: on that day it was 8 to 31 commits behind in six app repos, and a
+gate of glance failed on a commit that `origin/main` had already replaced
+(t-z720). A fetch that fails ends the run, because the alternative is a
+verdict on a version that nobody asked about.
+
+**The build tree is the loop's own, so each build starts by resetting it.** A
+build with a local package rewrites `Package.resolved` in it, and the next
+checkout refused to overwrite that file (t-yv9m). The reset also takes back
+the patch of a `CAPSULE_PATCH` run. `.build` stays, for incremental builds.
 
 **The build uses the host's selected toolchain, and the run records
 it.** Before each build the loop writes the output of `xcode-select -p`,
 `swift --version` and `xcrun --show-sdk-version` to
 `artifacts/<x>/toolchain.txt`. It does not pin the toolchain. A
 `CAPSULE_NO_BUILD=1` run writes no such file, because it does not know
-what built the bundle it reuses.
+which toolchain built the bundle it reuses.
 
 ### Verified this run (each one changed the code)
 
@@ -455,9 +468,9 @@ the loop would have gone on verifying something no profile declared.
 The loop now clears every edited dependency before applying the
 profile's list.
 
-**Point `patched-deps` at a clone capsule owns, not at the app repo's
-live checkout.** The obvious `sill=/Volumes/workspace/.../sill` was
-tried and rejected: that tree belonged to another session, sitting on a
+**Point `patched-deps`, or `CAPSULE_DEPS` for one run, at a clone capsule
+owns, not at the app repo's live checkout.** The obvious
+`sill=/Volumes/workspace/.../sill` was tried and rejected: that tree belonged to another session, sitting on a
 probe branch at v6 with a dirty `Package.swift`, while wand pins v5 —
 i.e. it reintroduces exactly the cross-session coupling capsule exists
 to remove, and makes the build depend on someone's uncommitted state.
@@ -553,7 +566,7 @@ app" claim from design into measurement.
 
 | file | role | copy from wand, then change |
 |---|---|---|
-| `profiles/<app>.toml` | the per-app variable surface | `worktree`/`branch` → the app repo + ref; `app` → its bundle name; `build` → its package script, forced to sign ad-hoc (§An app the loop launches needs no signing identity); `fixture-dest` → the config path the app reads; `launch-env` → its debug env var; `launch-stdin` → for an app that shows its input (glance), the guest file it gets on stdin |
+| `profiles/<app>.toml` | the per-app variable surface | `worktree`/`branch` → the app repo + `origin/main`; `app` → its bundle name; `build` → its package script, forced to sign ad-hoc (§An app the loop launches needs no signing identity); `fixture-dest` → the config path the app reads; `launch-env` → its debug env var; `launch-stdin` → for an app that shows its input (glance), the guest file it gets on stdin; `vnc` → `true` for a driver that types with `press` |
 | `drivers/<app>-<x>.sh` | `drive()` = `launch_and_wait` (with the app's ready log line), poke, `ax_wait` + `assert_labels`, `snap_bonus` | the poke (wand: middle-click; facet: `summon_until`, a client-mode `view --open tree` invocation of the same binary) and the AX assert (the fixture's labels); everything else is the shared helpers, never a per-driver copy. Flags for the app follow the ready line in `launch_and_wait` |
 | `fixtures/<app>-<x>.toml` | a COMPLETE app config making the GUI deterministic | declare named, unmistakable content (facet: two labeled workspaces) so the assert proves *this* config rendered, not any default |
 
@@ -962,10 +975,11 @@ often on a loaded host (projects t-z720, 2026-12-23):
   `nesessionmanager` logged `Updating policies`. In it, 210 short ssh commands
   all ended well, so few connections are lost. The app that the terminal runs
   in is not the cause: an ssh that was its own responsible process got the
-  same notifications. This lists the drops:
+  same notifications. This lists the drops
+  (`log` alone is a builtin in zsh):
 
   ```sh
-  log show --last 1h --predicate 'process == "kernel" AND eventMessage CONTAINS "reason: NECP"'
+  /usr/bin/log show --last 1h --predicate 'process == "kernel" AND eventMessage CONTAINS "reason: NECP"'
   ```
 
   The loop tries an ssh again when it failed before the login, because it has
@@ -1106,8 +1120,8 @@ chosen number of milliseconds after a mark.
 - **Two clones can run at once.** `wand` and `wand-cast` are two profiles, so
   each has its own build directory, clone and artifacts.
 
-To take the baseline again, set `branch` in a copy of each profile to the tag
-`v12.1.0` and verify that copy. It is the last release that draws all of
+To take the baseline again, verify each profile with `CAPSULE_REF=v12.1.0` and
+a `CAPSULE_NAME`. That tag is the last release that draws all of
 these surfaces with AppKit.
 
 ### The display: 1024x768 px at 1x (t-spxj, 2026-12-22)
@@ -1145,6 +1159,50 @@ one for each row, on a host whose main screen is at 2x:
   opened the row context menu and deleted the row in 8 rounds out of 8 in one
   clone at 2x, with a restart of wand before each round. In rounds 1 to 4 the
   capture alert of §Keys into an app that takes key was in front.
+
+### Keys over VNC (perch-keys, t-4tv6, 2026-12-23)
+
+A profile with `vnc = true` types on the VM's own keyboard, from the host,
+through the VNC server of `tart run --no-graphics --vnc-experimental` and
+`vncdotool` 1.3.0. Measured with perch f4d4663 in one clone, at a load average
+of 30 to 142 on the host:
+
+- **With both flags, tart opens no window on the host.** tart 2.30.6 opens the
+  `vnc://` URL in Screen Sharing only without `--no-graphics`, and otherwise
+  prints it (`Sources/tart/Commands/Run.swift`). `verify.sh` reads it from
+  `tart-run.log`.
+- **A picture from the VNC server can be minutes old.** It kept perch's pill
+  from 02:27 while the guest's clock went to 02:29 and `screencapture` in the
+  guest showed the screen without it. A picture taken about a minute later was
+  a new one. So `screen` runs `screencapture` in the guest, after
+  `answer_capture_alert`.
+- **A second picture on one VNC connection may never come.** After `key 9
+  capture`, the next `capture` got no answer within 8 s, in 6 runs of 6.
+- **A held key repeats when the guest stalls.** `press` holds a key for the
+  120 ms between two `vncdo` actions. In one run hint mode took a single `g` as
+  `gg` and pressed that label. `hidutil property --set` with a long
+  `HIDInitialKeyRepeat` stops it at once: a `g` held for 1.5 s was one letter
+  with it, and `gg` without it. `verify.sh` sets it for a profile with
+  `vnc = true`.
+- **The desktop is not a constant background.** Its widgets redraw themselves:
+  the weather and the date differed in two pictures 20 s apart. The driver puts
+  an empty window under the test and leaves the menu bar and the Dock out of
+  the comparison.
+- **A key can go past perch after a stall.** The window server turns a key tap
+  off when its app does not answer in time. With perch stopped for 3 s during a
+  letter (`kill -STOP`), perch took the letter late, the Backspace after it
+  went to Calculator, and the Esc after that ended the mode, in 3 runs of 3.
+  The same Backspace was lost with no `kill` when the grid narrowed for the
+  first time, while perch compiled code for the GPU for 2.5 s. The driver
+  therefore narrows hint mode and the grid once before their keys count.
+- **A click posted inside a key tap's callback loses its press.** perch
+  (55fbb06) posts the click of `--grid` before the callback of the label's last
+  key has returned, and swallows that key. Listen-only taps in the guest saw
+  the press at `cghidEventTap` and never at `cgSessionEventTap`; the release
+  arrived. Calculator got none of 10 clicks, and none of 3 from `--nudge`,
+  which posts the same way. With the key handled after the callback, as drag
+  mode does (`KeyTap(answersLater: true)`), it got 6 of 6. So the driver reads
+  the click from perch's log, and does not ask Calculator for it.
 
 ### Still unproven
 

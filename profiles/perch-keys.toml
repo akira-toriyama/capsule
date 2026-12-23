@@ -1,0 +1,32 @@
+# capsule profile: perch-keys — hint, grid and search mode under a keyboard.
+# `perch` proves that the daemon starts, reads its config and labels
+# Calculator; it types nothing. This profile types every key through the VM's
+# own keyboard (`vnc`), takes the screen after each one, and checks what the
+# app that was driven has done. It is the yardstick for the move of perch's
+# overlays onto sill: the driver looks at where the pills are and what colour
+# they have, never at how they are drawn.
+
+name = "perch-keys"
+
+worktree = "/Volumes/workspace/github.com/akira-toriyama/perch"
+branch = "origin/main"
+
+# main pins released tags only (Package.resolved).
+patched-deps = []
+
+# See profiles/perch.toml: ad-hoc is enough in the guest.
+build = "CODESIGN_ID=- ./package.sh"
+app = "Perch.app"
+
+fixture = "fixtures/perch-keys.toml"
+fixture-dest = ".config/perch/config.toml"
+
+# PERCH_DEBUG mirrors /tmp/perch.log to stderr -> /tmp/capsule-app.log.
+launch-env = ["PERCH_DEBUG=1"]
+
+# The keys go over the VNC server of `tart run`. The pictures are taken in the
+# guest, so they need the Screen Recording grant.
+vnc = true
+verify-tier = "screenshot"
+
+driver = "drivers/perch-keys.sh"

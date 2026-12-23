@@ -12,7 +12,7 @@ name = "glance"
 # The loop builds a DETACHED worktree of this repo at `branch` (under
 # ~/.tart/capsule-work/glance), never touching the live checkout.
 worktree = "/Volumes/workspace/github.com/akira-toriyama/glance"
-branch = "main"
+branch = "origin/main"
 
 # main pins released tags only (Package.resolved).
 patched-deps = []

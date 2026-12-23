@@ -7,7 +7,7 @@
 name = "facet-degrade"
 
 worktree = "/Volumes/workspace/github.com/akira-toriyama/facet"
-branch = "main"
+branch = "origin/main"
 
 patched-deps = []
 

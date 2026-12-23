@@ -70,6 +70,26 @@ read-only share in a `--no-graphics` VM, drives it
 the pixels, and destroys the clone — no consent prompts, no host
 windows, nothing typed by hand.
 
+A profile builds `origin/main` of its app, fetched at the start of each run.
+To verify anything else, leave the profile alone and set a variable:
+
+```sh
+CAPSULE_REF=wo/topic CAPSULE_NAME=topic make verify PROFILE=facet  # a branch, pushed or not
+CAPSULE_DEPS="sill=$HOME/.tart/capsule-deps/sill" make verify PROFILE=wand  # an unreleased package
+CAPSULE_PATCH=/path/to/break.patch make verify PROFILE=perch  # a build that is broken on purpose
+```
+
+- `CAPSULE_NAME=topic` names the run `facet-topic`. Its clone, build tree,
+  stage and artifacts are its own, so it can go beside another run of `facet`.
+  It leaves the last three behind; remove them with
+  `rm -rf ~/.tart/capsule-{work,stage}/facet-topic artifacts/facet-topic`.
+- The `building` line of a run and its verdict name the ref, the commit, the
+  local packages and the patch.
+- A patched build that passes its gate exits 0, but its verdict is
+  `PATCHED BUILD, not the product: the gate is green`, never `PASS`.
+- `origin/<branch>` is fetched, and the run ends with exit 3 when that fails.
+  Any other ref, such as `main`, is built as the app's checkout has it.
+
 | profile | gate |
 |---|---|
 | `wand` | AX labels: the tome panel lists the fixture rows; a row's context menu deletes that row only; the child panels that the list and both toolbars open, and `wand tome --open`, list their entries; a DnD sort moves the row. Films every look of the tome |
@@ -85,6 +105,7 @@ windows, nothing typed by hand.
 | `halo` | AX geometry: the ring hugs Calculator at +48/+48; an atomic-replace save moves it off Calculator, an in-place save brings it back, one reload each |
 | `halo-ring` | the ring's own pixels and timing: it follows a drag and hugs after it, the default line and its light, the focus flash (also across a hot reload), the ring going and coming back, effect off with glow, the pets' lap, and the CPU at rest |
 | `perch` | the app's own AX reader, a DNC round trip in the log, and the running daemon's hot reload: an atomic-replace save and an in-place save, one reload each |
+| `perch-keys` | the screen after each key, and the app that was driven: hint mode narrows its pills, widens them on Backspace and presses the button of a label, with Cmd+Shift it labels again, a miss ends the mode, Esc cancels; `--grid` narrows its cells too and logs a click on the centre of the one picked; `--search` numbers the buttons that match a query and a digit presses one. No pill is left when a mode ends, and a mode that pressed nothing leaves the screen as it was |
 | `glance` | AX labels, the panel's frame, the process: the titled panel shows the fixture rendered as Markdown and the HUD panel shows it as it is, both start at `--at` and are as high as their text; the wheel and the End key scroll; a click on Calculator, Esc, ⌘W, the close button and `--auto-close` each end the process, and `--sticky` outlives the click; Calculator keeps the front |
 | `chord` | the daemon's query socket (`verify-tier = "daemon"`) |
 
@@ -95,9 +116,10 @@ Every `screenshot` profile, which is all of them but `chord`, fails before
 it drives anything when the clone lacks the Screen Recording grant. The
 grant expires about once a month, and a re-bake renews it. With the grant in
 place, a bonus picture that cannot be taken fails nothing.
-`halo-ring` is the one profile whose gate is pixels. `wand` and
-`wand-cast` record films that nothing judges, for a comparison by eye
-([docs/design.md](docs/design.md) §Films of a gesture).
+The gate of `halo-ring` and `perch-keys` is pixels. `halo-ring` samples them
+many times a second. `perch-keys` takes single pictures and finds the pills in them.
+`wand` and `wand-cast` record films that nothing judges, for a comparison by
+eye ([docs/design.md](docs/design.md) §Films of a gesture).
 
 **The app inherits the ssh-context Accessibility grant**, even when it
 is signed ad-hoc, so there is no per-app TCC bake and no signing
@@ -118,6 +140,7 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 | `helpers/click.swift` | a click or a drag with any mouse button, a turn of the wheel, or a key with or without Command, via CGEvent, waiting until the window server takes each event — peekaboo has no middle button and drags with the left one only; `verify.sh` compiles it each run and ships it over the share |
 | `helpers/ax-dump.swift` | raw AX-tree walker — peekaboo's inspect-ui is blind to SwiftUI subtrees |
 | `helpers/window-watch.swift` | samples one app's own pixels up to 60 times a second, follows a window and its overlay through a drag, and films a region of the screen around marked moments; the profiles that use it compile it each run |
+| `helpers/pixels.py` | runs on the host: how much of a rectangle of a picture has a colour, and what differs between two pictures |
 | `profiles/` | per-app manifests: what to build, what the guest needs, which driver |
 | `drivers/` | per-app drive+assert scripts; each defines `drive()` |
 | `fixtures/` | config fixtures for acceptance runs (for glance, the text it gets on stdin) |
@@ -128,6 +151,7 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 Host: `tart` 2.30+ on an Apple-silicon Mac (macOS 15+), `peekaboo`
 (screenshots + permission checks), `yq` + `jq` (profiles and JSON are
 parsed host-side so the guest stays toolchain-free), `swiftc` (Xcode or the
-Command Line Tools; the helpers that ride the share are compiled each run). Baking additionally needs
-`packer` and `vncdotool` + `pillow` in a venv at `~/.tart/capsule-venv`
-(override with `CAPSULE_VNCDO`).
+Command Line Tools; the helpers that ride the share are compiled each run).
+Baking additionally needs `packer`. Baking and the profiles with `vnc = true`,
+whose keys go over VNC, need `vncdotool` + `pillow` in a venv at
+`~/.tart/capsule-venv` (override with `CAPSULE_VNCDO`).
