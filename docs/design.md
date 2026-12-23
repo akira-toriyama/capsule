@@ -930,7 +930,8 @@ for it with a count of retries:
   measured), and one run on the first command after its clone came up
   (t-spxj). `resend` runs such a command up to three times and says each
   drop: the copies, `caffeinate`, and the reading of the grants. A driver's
-  command is not sent again, because the guest may have run it already.
+  command is not sent again once the login is through, because the guest may
+  have run it already.
 
 Six things stopped a run with nothing wrong in the app or the clone, most
 often on a loaded host (projects t-z720, 2026-12-23):
@@ -950,24 +951,30 @@ often on a loaded host (projects t-z720, 2026-12-23):
   failed command, and the exit status of a dropped ssh is 255. The loop's exit
   trap says `no verdict` and the exit status when neither PASS nor FAIL was
   said.
-- **macOS on the host drops the packets of an open ssh connection.** The
-  kernel's log names the connection, with `reason: NECP`: that is the Local
-  Network privacy of macOS. The guest repeats its answer for 18 s and gives
-  up. The ssh hears of it at its first keepalive, 40 s after the last answer,
-  and exits 255. Ten connections of this Mac ended so between 08:40 and 09:15
-  on 2026-12-23, and 3 of 12 gates met one. The privacy service logs
-  `Got local network blocked notification` with the pid of a terminal app that
-  had quit, while the `tmux` server that it had started still ran every
-  session. It is not measured whether a `tmux` server started from a running
-  terminal app ends the drops. This lists them:
+- **macOS on the host drops the packets of an ssh to the clone.** The kernel's
+  log names the connection, with `reason: NECP`: that is the Local Network
+  privacy of macOS. The guest repeats its answer for 18 s and gives up. The
+  ssh hears of it at its first keepalive, 40 s after the last answer, and
+  exits 255. An ssh that is still connecting ends with `Connection timed out
+  during banner exchange`. Ten connections of this Mac ended so between 08:40
+  and 09:15 on 2026-12-23, and 3 of 12 gates met one.
+
+  It comes in spells of minutes, in which the system logs `Got local network
+  blocked notification` for each new connection. The spell of 09:48 began when
+  `nesessionmanager` logged `Updating policies`. In it, 210 short ssh commands
+  all ended well, so few connections are lost. The app that the terminal runs
+  in is not the cause: an ssh that was its own responsible process got the
+  same notifications. This lists the drops:
 
   ```sh
   log show --last 1h --predicate 'process == "kernel" AND eventMessage CONTAINS "reason: NECP"'
   ```
 
+  The loop tries an ssh again when it failed before the login, because it has
+  sent no command by then. After the login only `resend` does. `ssh-drops.log`
+  keeps what ssh said.
 - **A command had 5 s to connect.** On a host at load 34 to 56, an ssh that
-  only echoes took up to 7 s. A command of a driver is not sent again, so it
-  has 30 s (`ConnectTimeout`). `ssh-drops.log` keeps what ssh said.
+  only echoes took up to 7 s. It has 15 s (`ConnectTimeout`).
 - **A clone of a good base was refused once for a missing Accessibility grant**
   (t-4wks). The cause is not known. The report of the grants comes over one
   ssh, and an empty report read as a missing grant. The loop tells the two

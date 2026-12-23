@@ -292,11 +292,11 @@ KEY="$HOME/.tart/capsule-ssh/id_ed25519"
   echo "        machine's ~/.tart/capsule-ssh/ here (docs/design.md §Bootstrapping)" >&2
   exit 3; }
 SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
-          -o LogLevel=ERROR -o ConnectTimeout=30
+          -o LogLevel=ERROR -o ConnectTimeout=15
           -o ServerAliveInterval=40 -o ServerAliveCountMax=1)
-# ConnectTimeout covers only the start of a connection. It is long because a
-# command is not sent again: on a host at load 34 to 56, one that only echoes
-# took up to 7 s, most of it before its session began (2026-12-23). Without the
+# ConnectTimeout covers only the start of a connection. On a host at load 34
+# to 56, an ssh that only echoes took up to 7 s, most of it before its session
+# began (2026-12-23). Without the
 # ServerAlive pair, an ssh whose connection had died in the guest hung for
 # 9 minutes (t-shsj); with it, ssh gives up after about a minute of silence.
 # The minute is for a loaded host, where the whole guest stalls. It comes
@@ -343,24 +343,31 @@ q() { local a out=""; for a in "$@"; do out+="$(printf '%q' "$a") "; done; print
 vm()   { guest_ssh "$(q "$@")"; }
 vmsh() { guest_ssh "$1"; }
 # Exit 255 means that ssh itself failed, so it is said and counted: a driver
-# only sees a step that failed, and would report it as the app's. The command
-# is not sent again, because the guest may have run it already; `resend` is
-# for the ones that may run twice. fd 3 is the loop's stderr, since most
-# callers silence or capture their own; the count is a file, since many
-# callers are subshells. ssh writes its own words to the same file (-E).
+# only sees a step that failed, and would report it as the app's. An ssh that
+# failed before the login (UNSENT) has sent no command, so it is tried again,
+# up to 3 times. After the login the guest may have run the command already;
+# `resend` is for the ones that may run twice. fd 3 is the loop's stderr, since
+# most callers silence or capture their own; the count is a file, since many
+# callers are subshells. ssh's own words (-E) go to the same file.
 # The `exit $?` keeps the guest's shell as the command's parent. Without it
 # the shell execs the command, and ssh answers 255 for one that a signal
 # killed too: a crashed app would read as a dropped connection.
 exec 3>&2
 SSH_DROPS="$ART/ssh-drops.log"
+UNSENT='^ssh: connect to host |^Connection timed out during banner exchange|^kex_exchange_identification: '
 guest_ssh() {
-  local rc=0 cmd
-  ssh -E "$SSH_DROPS" "${SSH_OPTS[@]}" "admin@$IP" "$1"$'\nexit $?' || rc=$?
-  if [ "$rc" = 255 ]; then
-    cmd="${1//$'\n'/ }"
-    printf '%s %s\n' "$(date +%T)" "$cmd" >>"$SSH_DROPS"
+  local rc i cmd="${1//$'\n'/ }" words
+  words="$(mktemp "$ART/ssh.XXXXXX")"
+  for i in 1 2 3; do
+    rc=0; : >"$words"
+    ssh -E "$words" "${SSH_OPTS[@]}" "admin@$IP" "$1"$'\nexit $?' || rc=$?
+    [ "$rc" = 255 ] || break
+    { cat "$words"; printf '%s %s\n' "$(date +%T)" "$cmd"; } >>"$SSH_DROPS"
     say "lab: ssh to the clone dropped (exit 255): ${cmd:0:100}" >&3
-  fi
+    [ "$i" -lt 3 ] && grep -qE "$UNSENT" "$words" || break
+    say "lab: it dropped before the login, so the command was not sent — trying again" >&3
+  done
+  rm -f "$words"
   return "$rc"
 }
 # resend <what> <command…> — run the command, and again while its connection
