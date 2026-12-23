@@ -198,10 +198,12 @@ look() {
 # the line; and the outer edge of an 8 pt square corner.
 corner() { printf '%d,%d %d,%d %d,%d' $(($1 - 2)) $(($2 - 2)) $(($1 - 4)) $(($2 - 4)) $(($1 - 7)) $(($2 - 7)); }
 
-# cpu <seconds> — halo's CPU time over them, in % of one core.
+# cpu <seconds> — halo's CPU time over them, in % of one core. Of a reading
+# that was sent again, the last two lines count; exit 1 without two readings.
 cpu() {
-  vmsh "ps -o time= -p $HALO_PID; sleep $1; ps -o time= -p $HALO_PID" \
-    | awk -v s="$1" '{ split($1, m, ":"); t[NR] = m[1] * 60 + m[2] } END { printf "%.1f\n", 100 * (t[2] - t[1]) / s }'
+  resend "read halo's CPU time" vmsh "ps -o time= -p $HALO_PID; sleep $1; ps -o time= -p $HALO_PID" \
+    | awk -v s="$1" '{ split($1, m, ":"); t[NR] = m[1] * 60 + m[2] }
+                     END { if (NR < 2) exit 1; printf "%.1f\n", 100 * (t[NR] - t[NR - 1]) / s }'
 }
 
 drive() {
@@ -358,10 +360,10 @@ drive() {
 
   # --- 8. cost --------------------------------------------------------------
   local rest pets
-  pets="$(cpu 10)"
+  pets="$(cpu 10)" || { fail "8. lab: could not read halo's CPU time"; return 1; }
   config '' || return 1
   sleep 1
-  rest="$(cpu 20)"
+  rest="$(cpu 20)" || { fail "8. lab: could not read halo's CPU time"; return 1; }
   if awk -v c="$rest" -v m="$REST_CPU_MAX" 'BEGIN { exit !(c <= m) }'; then
     say "8. halo at rest: $rest% of a core over 20 s (at most $REST_CPU_MAX%); with pets: $pets%"
   else
