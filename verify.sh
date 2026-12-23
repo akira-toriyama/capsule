@@ -670,11 +670,13 @@ backdrop() {
 # answer_capture_alert — the first capture of a clone makes macOS ask about
 # it 5-20 s later, in an alert that takes the front and covers the middle of
 # the screen. One click on Allow answers it for the rest of the clone's life
-# (docs/design.md §Pixels and motion as a gate).
+# (docs/design.md §Pixels and motion as a gate). At a load average of 135 on the
+# host it came more than 73 s after the capture, once the driver had gone on
+# without it, and it took the front from Calculator (2026-12-23).
 answer_capture_alert() {
   local x y
-  ax_wait UserNotificationCenter capture-alert 15 'title="Allow"' || {
-    say "lab: no capture alert within 30 s of the first capture"
+  ax_wait UserNotificationCenter capture-alert 45 'title="Allow"' || {
+    say "lab: no capture alert within 90 s of the first capture"
     return 0
   }
   read -r x y < <(ax_centre "$ART/capture-alert.txt" 'title="Allow"')

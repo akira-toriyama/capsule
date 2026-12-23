@@ -34,6 +34,11 @@
 # The fixture's colours for a pill and for a numbered match.
 PILL=C000C0 MATCH=00FF00
 ALPHABET=asdfjklgh
+# How long a step may take to show on the screen. At a load average of 130 on
+# the host, the pills were not there 15 s after perch had logged that the mode
+# was up (2026-12-23). A longer wait passes nothing that is wrong: each check
+# ends at the first picture that is right.
+SETTLE=60
 DIALOG=/tmp/Pick.app PICKED=/tmp/picked.txt
 # An empty window lies under everything: the desktop's widgets (the weather,
 # the date) change by themselves.
@@ -52,14 +57,14 @@ labels() {
 }
 
 # shown <artifact-name> <colour> <spots> <label-ERE> — take the screen, for up
-# to 15 s, until the labels that match have a pill of that colour and no other
+# to SETTLE s, until the labels that match have a pill of that colour and no other
 # label has one. <spots> is a file of lines "<label> <x,y,w,h>", each a
 # rectangle that lies inside the pill of that label and of no other.
 shown() {
   local name="$1" t0=$SECONDS
   while :; do
     screen "$name" && off_spots "$@" >"$ART/$name.off" && return 0
-    [ $((SECONDS - t0)) -lt 15 ] || break
+    [ $((SECONDS - t0)) -lt "$SETTLE" ] || break
   done
   fail "$name: want a pill on the labels that match '$4' and on no other; wrong: $(tr '\n' ' ' <"$ART/$name.off")(see $ART/$name.png, $3)"
 }
@@ -72,13 +77,13 @@ off_spots() {
     | awk -v want="$4" '$1 ~ want ? $3 < 25 : $3 > 2 { print $1 " (" $3 "%)"; bad = 1 } END { exit bad || !NR }'
 }
 
-# same <artifact-name> <reference> — take the screen, for up to 15 s, until it
+# same <artifact-name> <reference> — take the screen, for up to SETTLE s, until it
 # is the reference again, between the menu bar with its clock and the Dock.
 same() {
   local t0=$SECONDS diff=""
   while :; do
     screen "$1" && diff="$(pixels changed "$ART/$1.png" "$ART/$2.png" "$PLAIN")" && [ "$diff" = "0 -" ] && return 0
-    [ $((SECONDS - t0)) -lt 15 ] || break
+    [ $((SECONDS - t0)) -lt "$SETTLE" ] || break
   done
   fail "$1: the screen differs from $2.png (pixels and box: $diff; see $ART/$1.png)"
 }
@@ -89,13 +94,13 @@ calculator_shows() {
   ax_dump Calculator calc-display && grep -qE "AXStaticText value=\"[^\"0-9]*$1\"" "$ART/calc-display.txt"
 }
 display_is() {
-  poll 10 calculator_shows "$1" \
+  poll 30 calculator_shows "$1" \
     || fail "$2: Calculator does not show $1 (see $ART/calc-display.txt)"
 }
 
 # ended <mode> <n> <what> — the log has <n> ends of that mode in all.
 ended() {
-  poll 10 logged "$1: mode exited" "$2" \
+  poll 30 logged "$1: mode exited" "$2" \
     || fail "$3: want $2 '$1: mode exited' in all, got $(count_log "$1: mode exited") (see $ART/app.log)"
 }
 
@@ -105,7 +110,7 @@ overlay() { vm "$GUEST_APP/Contents/MacOS/perch" overlay "$@" || fail "perch ove
 # until the query has a letter.
 search_open() {
   overlay --search || return 1
-  poll 10 logged "search: mode entered" "$1" || { fail "6. search: search mode did not start (see $ART/app.log)"; return 1; }
+  poll 30 logged "search: mode entered" "$1" || { fail "6. search: search mode did not start (see $ART/app.log)"; return 1; }
 }
 
 keypad_labelled() {
@@ -114,14 +119,16 @@ keypad_labelled() {
 }
 
 # What a failed step needs to be read: perch's log, the keys that the window
-# server gave to an app (a key that perch took is not among those), and the
-# clicks that it refused.
+# server gave to an app (a key that perch took is not among those), the clicks
+# that it refused, and one more picture, which tells a late screen from a wrong
+# one.
 drive() {
   steps && return 0
+  screen after-failure
   app_log >"$ART/app.log"
   vmsh "sudo log show --last 3m --style compact --info --debug --predicate \
     'eventMessage CONTAINS \"kCGSEventKeyDown\" OR eventMessage CONTAINS \"prohibited from synthesizing\"'" >"$ART/events.log" 2>&1
-  say "the keys that went past perch and the clicks refused: $ART/events.log; perch's log: $ART/app.log"
+  say "the keys that went past perch and the clicks refused: $ART/events.log; perch's log: $ART/app.log; the screen now: $ART/after-failure.png"
   return 1
 }
 
@@ -158,7 +165,7 @@ steps() {
   press "$first" && sleep 4 && press esc esc
   ended overlay 1 "lab: warm-up" || return 1
   overlay --grid || return 1
-  poll 10 logged "grid: mode entered" 1 || { fail "lab: warm-up: the grid never came up (see $ART/app.log)"; return 1; }
+  poll 30 logged "grid: mode entered" 1 || { fail "lab: warm-up: the grid never came up (see $ART/app.log)"; return 1; }
   press l && sleep 4 && press esc esc
   ended grid 1 "lab: warm-up" || return 1
 
@@ -273,7 +280,7 @@ steps() {
   press a l 2
   ended search 2 "6. search" || return 1
   picked() { [ "$(vm cat "$PICKED" 2>/dev/null)" = Charlie ]; }
-  poll 10 picked || { fail "6. search: want the dialog to answer Charlie, got '$(vm cat "$PICKED" 2>/dev/null)' (see $ART/app.log)"; return 1; }
+  poll 30 picked || { fail "6. search: want the dialog to answer Charlie, got '$(vm cat "$PICKED" 2>/dev/null)' (see $ART/app.log)"; return 1; }
   shown search-ended "$MATCH" "$ART/dialog.spots" '^$' || return 1
   say "6. search — al numbers Alpha and Charlie, alp Alpha alone, Backspace widens it, 2 presses Charlie"
 }
