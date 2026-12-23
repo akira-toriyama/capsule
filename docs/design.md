@@ -433,8 +433,9 @@ binary was launched.
 
 Profiles have no `signing` key, so a run calls no
 `setup-signing-cert.sh`. Each build line forces an ad-hoc signature,
-most with `CODESIGN_ID=-`. sill-prism's build runs `codesign --sign -`
-itself. No key from the host's login keychain signs the app.
+most with `CODESIGN_ID=-`. The builds of glance and sill-prism run
+`codesign --sign -` themselves. No key from the host's login keychain
+signs the app.
 
 ### `patched-deps` — proven, and it must point at a capsule-owned clone
 
