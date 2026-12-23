@@ -983,9 +983,9 @@ often on a loaded host (projects t-z720, 2026-12-23):
   | yes | 2026-12-23 21:58 to 2026-12-24 00:50 | 0 of 3557 |
 
   The count does not separate the exemption from the restart, which was the
-  first in five weeks. Two ssh of the last period ended while connecting, with
-  `Connection reset by peer` and no `reason: NECP` in the kernel's log. The
-  cause is not known.
+  first in five weeks. Three ssh of the last period failed with no
+  `reason: NECP` in the kernel's log. Two were still connecting and said
+  `Connection reset by peer`; the third said nothing. The cause is not known.
 
   Without the exemption, the drops come in spells of minutes, in which the
   system logs `Got local network blocked notification` for each new
