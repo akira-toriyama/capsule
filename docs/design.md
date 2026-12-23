@@ -1180,6 +1180,14 @@ of 30 to 142 on the host:
   The same Backspace was lost with no `kill` when the grid narrowed for the
   first time, while perch compiled code for the GPU for 2.5 s. The driver
   therefore narrows hint mode and the grid once before their keys count.
+- **A click posted inside a key tap's callback loses its press.** perch
+  (55fbb06) posts the click of `--grid` before the callback of the label's last
+  key has returned, and swallows that key. Listen-only taps in the guest saw
+  the press at `cghidEventTap` and never at `cgSessionEventTap`; the release
+  arrived. Calculator got none of 10 clicks, and none of 3 from `--nudge`,
+  which posts the same way. With the key handled after the callback, as drag
+  mode does (`KeyTap(answersLater: true)`), it got 6 of 6. So the driver reads
+  the click from perch's log, and does not ask Calculator for it.
 
 ### Still unproven
 
