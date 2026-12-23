@@ -12,7 +12,8 @@
 #      that row, from the live panel.
 #   2. the ends of Delete, on a tome of two entries: a group without entries is
 #      gone, and so is a panel without rows.
-#   3. one look after another, each a config save, a fresh panel, a film and
+#   3. a click on an entry of the list and of the toolbar runs its action.
+#   4. one look after another, each a config save, a fresh panel, a film and
 #      an AX dump: the row under the pointer, the child panel, a `dynamic`
 #      row, the two toolbars, a DnD sort, the borders, the line-pets, the open
 #      and close animations, and `wand tome --open`. AX gates what a look
@@ -97,6 +98,22 @@ list_and_delete() {
     '"Beta"' '"Sort"' '"Lines"' || return 1
   say "Delete hid Alpha — AX lists the other rows only"
   click $AWAY left
+}
+
+# entry_runs <artifact-name> <label> — a click on that entry of the open tome runs
+# its action, once, and closes the tome.
+entry_runs() {
+  local at runs
+  ax_wait Wand "$1" 5 "$2" && at=$(ax_centre "$ART/$1.txt" "$2") \
+    || { fail "$1: no entry $2 to click (see $ART/$1.txt)"; return 1; }
+  runs=$(count_log 'dispatch\.shell')
+  click $at left
+  ax_wait Wand "$1" 5 ! AXSystemDialog || { fail "$1: the tome is open after a click on $2 (see $ART/$1.txt)"; return 1; }
+  if [ "$(count_log 'dispatch\.shell')" = "$((runs + 1))" ]; then
+    say "$1: a click on $2 ran its action and closed the tome"
+  else
+    fail "$1: a click on $2 did not run its action once (see $ART/app.log)"
+  fi
 }
 
 # delete_row <artifact-name> <label> — Delete on that row of the open tome. The
@@ -309,6 +326,10 @@ drive() {
   backdrop 40 60 940 620 && film_setup || return 1
   list_and_delete || return 1
   delete_to_the_end
+  # As the first click on a panel of an app that is never active.
+  tome_config 'theme = "system"' "" && click $AT_X $AT_Y middle && entry_runs tome-click-list '"Beta"'
+  tome_config $'theme = "system"\nlayout = "toolbar"' "" && click $AT_X $AT_Y middle \
+    && entry_runs tome-click-toolbar '"Beta"'
   surfaces
   app_log >"$ART/app.log"
   # A main thread that stands still for about a second makes macOS switch a tap
