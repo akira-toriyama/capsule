@@ -171,6 +171,14 @@ flashed() {
   fi
 }
 
+# cut_short <file> <scan-number> — the ring blinked and settled, in less than
+# the 80 ms that `flashed` wants.
+cut_short() {
+  local blinks ms rested _
+  read -r blinks ms _ _ rested _ < <(flash_of "$ART/$1.px" "$2" "$NEON")
+  [ "$blinks" -ge 1 ] && [ "$rested" = yes ] && [ "$ms" -lt 80 ]
+}
+
 # look <file> <colour> <line-pt> <square|round> — one row of scan + the 3
 # corner samples: the colour, the width, the light outside, the corner.
 look() {
@@ -271,9 +279,18 @@ drive() {
   case "$verdict" in OK*) say "2. at rest: ${verdict#OK }" ;; *) fail "2. at rest: ${verdict#BAD } (see $ART/rest.px)" ;; esac
 
   # --- 3. flash -------------------------------------------------------------
-  watch_ring flash 5 'open -a Calculator; sleep 1.8; open -a TextEdit' "$scans" || return 1
-  flashed flash 0 "3. flash on Calculator"
-  flashed flash 1 "3. flash on TextEdit"
+  # A guest that stalls as a flash starts shows only the end of it: 66 ms of
+  # the 167, once in 3 runs at a load below 15 (2026-12-23). So a flash that
+  # is too short, and nothing else, gets a second look.
+  local seen=flash focus='open -a Calculator; sleep 1.8; open -a TextEdit'
+  watch_ring flash 5 "$focus" "$scans" || return 1
+  if cut_short flash 0 || cut_short flash 1; then
+    say "3. lab: a flash of less than 80 ms (see $ART/flash.px) — looking at both focus changes again"
+    seen=flash-again
+    watch_ring "$seen" 5 "$focus" "$scans" || return 1
+  fi
+  flashed "$seen" 0 "3. flash on Calculator"
+  flashed "$seen" 1 "3. flash on TextEdit"
 
   # --- 4. a reload in the middle of a flash ------------------------------------
   # halo reloads ~150 ms after a save (its FileWatch debounce), and a click
