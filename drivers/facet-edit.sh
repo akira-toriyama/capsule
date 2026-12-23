@@ -256,7 +256,7 @@ drive() {
   takers=$(system_key_takers)
   if [ -n "$takers" ]; then
     printf '%s\n' "$takers" >"$ART/system-key-takers.txt"
-    failed "a system window took key from an editor — SafariPlatformSupport means facet's Info.plist lost NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac (see $ART/system-key-takers.txt)"
+    failed "a system window took key from an editor — SafariPlatformSupport means the field has no contentType, which sill's ThemedTextField sets (see $ART/system-key-takers.txt)"
     return 1
   fi
   say "7. no system window took key from an editor"
