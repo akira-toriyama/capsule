@@ -22,14 +22,11 @@ branch = "main"
 patched-deps = []
 
 # Host build. package.sh does `swift build -c release`, assembles
-# Chord.app and signs it ad-hoc when the worktree holds no .signing-id.
-# chord's package.sh reads no CODESIGN_ID, so removing the file is what
-# makes the build ad-hoc; a worktree that an earlier capsule run signed
-# still holds the file. chord's event tap is TCC-gated, and in the guest
-# it is covered by the grant of sshd-keygen-wrapper even when the app is
-# signed ad-hoc (docs/design.md §An app the loop launches needs no
-# signing identity).
-build = "rm -f .signing-id && ./package.sh"
+# Chord.app and signs it ad-hoc (CODESIGN_ID=-). chord's event tap is
+# TCC-gated, and in the guest it is covered by the grant of
+# sshd-keygen-wrapper even when the app is signed ad-hoc
+# (docs/design.md §An app the loop launches needs no signing identity).
+build = "CODESIGN_ID=- ./package.sh"
 app = "Chord.app"
 
 # The fixture is config, not product: chord reads exactly

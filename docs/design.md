@@ -432,13 +432,10 @@ that a fresh `swift build` inside the VM loses the AX grant
 binary was launched.
 
 Profiles have no `signing` key, so a run calls no
-`setup-signing-cert.sh`. Each build line forces an ad-hoc signature.
-Most set `CODESIGN_ID=-`. chord's `package.sh` reads no `CODESIGN_ID`,
-so chord's build line forces the ad-hoc signature by removing
-`.signing-id`. The removal is needed because a worktree that an earlier
-run signed still holds that file. sill-prism's build runs
-`codesign --sign -` itself. No key from the host's login keychain signs
-the app.
+`setup-signing-cert.sh`. Each build line forces an ad-hoc signature,
+most with `CODESIGN_ID=-`. The builds of glance and sill-prism run
+`codesign --sign -` themselves. No key from the host's login keychain
+signs the app.
 
 ### `patched-deps` — proven, and it must point at a capsule-owned clone
 
