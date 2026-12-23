@@ -16,10 +16,8 @@ name = "facet"
 # and rail (#457) migrations are all merged, so main is the AX-readable
 # surface. This profile gates the tree; facet-grid.toml / facet-rail.toml
 # gate the other two views and facet-isolate.toml the isolate refusal.
-# Point `branch` at a feature branch only while verifying an unmerged
-# facet PR.
 worktree = "/Volumes/workspace/github.com/akira-toriyama/facet"
-branch = "main"
+branch = "origin/main"
 
 # facet's main pins released deps — no local overrides needed.
 patched-deps = []

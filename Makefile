@@ -26,6 +26,10 @@ help:
 	@echo "verify env:"
 	@echo "  CAPSULE_KEEP=1     keep the clone running for post-mortem SSH"
 	@echo "  CAPSULE_NO_BUILD=1 reuse the last host build (fast driver iteration)"
+	@echo "  CAPSULE_REF=<ref>  build this ref, not the profile's (origin/main, fetched each run)"
+	@echo "  CAPSULE_NAME=<tag> name the run <profile>-<tag>, to run beside the profile's own"
+	@echo "  CAPSULE_DEPS=\"<package>=<path> ...\"  build against local packages"
+	@echo "  CAPSULE_PATCH=<file>  git apply this to the build; the verdict says so"
 
 bake:            ## rare, local: recipe -> baked image, human-zero (packer + scripted VNC consent)
 	./bake.sh "$(BASE)" "$(IMAGE)"

@@ -13,6 +13,16 @@
 #                           (default 1200; 0 gives up at the first refusal).
 #                           macOS runs two macOS VMs at a time, whoever
 #                           started them; the loop waits while both are taken
+#          CAPSULE_REF=<ref>  build this ref of the app repo, not the
+#                           profile's `branch`. `origin/<branch>` is fetched
+#                           first; any other ref is taken as the repo has it
+#          CAPSULE_NAME=<tag>  name the run <profile>-<tag>: its own clone,
+#                           build tree, stage and artifacts, so two runs of
+#                           one profile can go side by side
+#          CAPSULE_DEPS="<package>=<path> …"  build against these local
+#                           packages, not the profile's `patched-deps`
+#          CAPSULE_PATCH=<file>  `git apply` this to the build tree. The
+#                           verdict then says that the build was patched
 #
 # Shape (each stage's WHY is in docs/design.md):
 #   1. profile   — per-app variable surface, parsed on the host
@@ -37,11 +47,14 @@
 #   6. verdict    — artifacts/<name>/ holds every capture; the clone is
 #      destroyed either way, and the apps in it with it: a driver ends none
 #
-# Exit: 0 pass · 1 assertion failed · 2 usage · 3 missing prerequisite,
-# or no VM slot within CAPSULE_SLOT_WAIT. Any other code is that of a
+# Exit: 0 pass · 1 assertion failed · 2 usage · 3 missing prerequisite (also
+# a ref that cannot be fetched and a patch that does not apply), or no VM
+# slot within CAPSULE_SLOT_WAIT. Any other code is that of a
 # command that ended the loop. A run that ends with no PASS and no FAIL
 # says so.
 set -euo pipefail
+PATCH="${CAPSULE_PATCH:-}"
+case "$PATCH" in ''|/*) ;; *) PATCH="$PWD/$PATCH" ;; esac
 cd "$(dirname "$0")"
 
 BASE="${1:-}"
@@ -52,6 +65,15 @@ PROFILE="${2:-}"
 SLOT_WAIT="${CAPSULE_SLOT_WAIT:-1200}"
 [[ "$SLOT_WAIT" =~ ^(0|[1-9][0-9]*)$ ]] || {
   echo "verify: CAPSULE_SLOT_WAIT is a number of seconds, not '$SLOT_WAIT'" >&2; exit 2; }
+[[ "${CAPSULE_NAME:-x}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || {
+  echo "verify: CAPSULE_NAME is letters, digits, '.', '_' and '-', not '$CAPSULE_NAME'" >&2; exit 2; }
+if [ "${CAPSULE_NO_BUILD:-}" = 1 ]; then
+  for v in CAPSULE_REF CAPSULE_DEPS CAPSULE_PATCH; do
+    [ -z "${!v:-}" ] || {
+      echo "verify: CAPSULE_NO_BUILD=1 reuses the last build, so $v would do nothing — drop one of them" >&2; exit 2; }
+  done
+fi
+[ -z "$PATCH" ] || [ -f "$PATCH" ] || { echo "verify: no such patch: $PATCH" >&2; exit 3; }
 
 # A clone/pull must never auto-prune the OCI cache and evict other VMs.
 export TART_NO_AUTO_PRUNE=1
@@ -91,7 +113,7 @@ pfa() { yq -p toml -o=json -r "((${1}) // []) | .[]" "$PROFILE"; }
 
 NAME="$(pf .name)"
 WORKTREE="$(pf .worktree)"
-BRANCH="$(pf .branch)"
+REF="${CAPSULE_REF:-$(pf .branch)}"
 APP="$(pf .app)"
 BUILD="$(pf .build)"
 FIXTURE="$(pf .fixture)"
@@ -102,6 +124,12 @@ VNC="$(pf .vnc)"
 DRIVER="$(pf .driver)"
 
 [ -n "$NAME" ]   || { echo "verify: profile has no name" >&2; exit 2; }
+if [ -n "${CAPSULE_NAME:-}" ]; then
+  NAME="$NAME-$CAPSULE_NAME"
+  # facet + grid is the name of another profile, with its own runs.
+  ! grep -qxF "name = \"$NAME\"" profiles/*.toml || {
+    echo "verify: CAPSULE_NAME=$CAPSULE_NAME makes '$NAME', the name of another profile" >&2; exit 2; }
+fi
 [ -n "$DRIVER" ] || { echo "verify: profile $NAME declares no driver" >&2; exit 2; }
 [ -f "$DRIVER" ] || { echo "verify: driver not found: $DRIVER" >&2; exit 2; }
 [ -d "$WORKTREE" ] || { echo "verify: worktree not found: $WORKTREE" >&2; exit 3; }
@@ -123,25 +151,53 @@ rm -rf "$ART"; mkdir -p "$ART"
 VERDICT=0
 
 # --- 2. host build --------------------------------------------------
-# Detached worktree: resolves any local ref (including an unpushed
-# branch — worktrees share the object store) without touching the
+# Detached worktree: resolves any ref of the app repo (including an
+# unpushed branch — worktrees share the object store) without touching the
 # checkout a human or another session has open. Kept across runs so
 # SwiftPM rebuilds are incremental.
 WORK="$HOME/.tart/capsule-work/$NAME"
+# What the last build that ended well was made of: a line for the messages,
+# then the patch, if any. A CAPSULE_NO_BUILD=1 run reads it back.
+BUILT="$WORK/.build/capsule-built"
 if [ "${CAPSULE_NO_BUILD:-}" != "1" ]; then
-  git -C "$WORKTREE" rev-parse --verify --quiet "$BRANCH^{commit}" >/dev/null || {
-    echo "verify: $WORKTREE has no ref '$BRANCH'" >&2; exit 3; }
+  # A stale origin/main would pass or fail for a version that nobody asked
+  # about, so a failed fetch ends the run. Only the one branch: a plain
+  # `git fetch` leaves the ref of a branch that is gone from the remote.
+  if [[ "$REF" == origin/* ]]; then
+    remote_branch="${REF#origin/}"; remote_branch="${remote_branch%%[~^]*}"
+    fetch=(git -C "$WORKTREE" fetch --quiet origin
+           "+refs/heads/$remote_branch:refs/remotes/origin/$remote_branch")
+    # Twice: of two runs that fetch a moved branch at once, one fails with
+    # "cannot lock ref" (60 of 60 pairs, 2026-12-23) and then finds it fetched.
+    "${fetch[@]}" 2>/dev/null || "${fetch[@]}" || {
+      echo "verify: could not fetch '$remote_branch' from origin of $WORKTREE, so $REF may be old" >&2
+      echo "        (CAPSULE_REF=<ref> builds a ref that the repo has, such as main)" >&2
+      exit 3; }
+  fi
+  COMMIT="$(git -C "$WORKTREE" rev-parse --verify --quiet "$REF^{commit}")" || {
+    echo "verify: $WORKTREE has no ref '$REF'" >&2; exit 3; }
   git -C "$WORKTREE" worktree prune
-  if [ -d "$WORK/.git" ] || [ -f "$WORK/.git" ]; then
-    git -C "$WORK" checkout --detach --quiet "$BRANCH"
+  if [ -e "$WORK/.git" ]; then
+    # The tree is the loop's own. What the last run left in it goes: its patch,
+    # and a Package.resolved that SwiftPM rewrote, which stopped the next
+    # checkout (t-yv9m). `.build` is ignored, so it stays.
+    git -C "$WORK" reset --hard --quiet
+    git -C "$WORK" clean -fdq
+    git -C "$WORK" checkout --detach --quiet "$COMMIT"
   else
     rm -rf "$WORK"
-    git -C "$WORKTREE" worktree add --detach --quiet "$WORK" "$BRANCH"
+    git -C "$WORKTREE" worktree add --detach --quiet "$WORK" "$COMMIT"
   fi
-  REV="$(git -C "$WORK" rev-parse --short HEAD)"
-  say "building $NAME @ $BRANCH ($REV) in $WORK"
+  rm -f "$BUILT"
+  WHAT="$REF ($(git -C "$WORK" rev-parse --short HEAD))"
   # Uncommitted work in $WORKTREE is deliberately NOT verified: the run
-  # must be reproducible from a commit. Commit, then verify.
+  # must be reproducible from a commit, or from a commit and a patch.
+  # --index also stages the files that a patch adds, so that the reset above
+  # finds them again, ignored ones too.
+  if [ -n "$PATCH" ]; then
+    git -C "$WORK" apply --index --whitespace=nowarn "$PATCH" || {
+      echo "verify: $PATCH does not apply to $WHAT" >&2; exit 3; }
+  fi
 
   # The build takes the caller's toolchain (xcode-select, DEVELOPER_DIR).
   # The loop records it and does not pin it. A failing command here goes
@@ -152,8 +208,8 @@ if [ "${CAPSULE_NO_BUILD:-}" != "1" ]; then
   # SwiftPM local-path overrides for unreleased dependencies. `edit`
   # state is STICKY — it lives in the build worktree, so a dependency
   # would keep being overridden after the profile stopped asking for it,
-  # and the run would silently verify something the profile never
-  # declared. Clear every edited dependency first, then apply the list.
+  # and the run would silently verify something that nobody asked
+  # for. Clear every edited dependency first, then apply the list.
   WS="$WORK/.build/workspace-state.json"
   if [ -f "$WS" ]; then
     while IFS= read -r stale; do
@@ -163,20 +219,30 @@ if [ "${CAPSULE_NO_BUILD:-}" != "1" ]; then
     done < <(jq -r '.object.dependencies[]? | select(.state.name == "edited")
                     | .packageRef.name' "$WS" 2>/dev/null)
   fi
+  DEPS="$(tr -s ' ' '\n' <<<"${CAPSULE_DEPS:-}")"
+  [ -n "$DEPS" ] || DEPS="$(pfa '.["patched-deps"]')"
   while IFS= read -r dep; do
     [ -n "$dep" ] || continue
+    [[ "$dep" == ?*=?* ]] || {
+      echo "verify: a patched dep is <package>=<path>, not '$dep'" >&2; exit 2; }
     dep_path="${dep#*=}"
     dep_path="${dep_path/#\~/$HOME}"   # profiles may write ~ for the home dir
     [ -d "$dep_path" ] || {
       echo "verify: patched-dep path does not exist: $dep_path" >&2; exit 3; }
-    say "patched dep: ${dep%%=*} -> $dep_path"
+    dep_path="$(cd "$dep_path" && pwd)"
     (cd "$WORK" && swift package edit "${dep%%=*}" --path "$dep_path")
-  done < <(pfa '.["patched-deps"]')
+    WHAT+=", ${dep%%=*}=$dep_path ($(git -C "$dep_path" describe --always --dirty --exclude '*' 2>/dev/null || echo "not a git repo"))"
+  done <<<"$DEPS"
+  [ -z "$PATCH" ] || WHAT+=", patch ${PATCH##*/}"
 
+  say "building $NAME @ $WHAT in $WORK"
   (cd "$WORK" && bash -c "$BUILD") >"$ART/build.log" 2>&1 \
     || { echo "verify: build failed (see $ART/build.log, toolchain in $ART/toolchain.txt)" >&2; exit 1; }
+  mkdir -p "${BUILT%/*}"; printf '%s\n' "$WHAT" "$PATCH" >"$BUILT"
 else
-  say "CAPSULE_NO_BUILD=1 — reusing the last build in $WORK"
+  { IFS= read -r WHAT && IFS= read -r PATCH; } 2>/dev/null <"$BUILT" || {
+    echo "verify: CAPSULE_NO_BUILD=1, but $WORK holds no build that ended well — run once without it" >&2; exit 3; }
+  say "CAPSULE_NO_BUILD=1 — reusing the last build in $WORK: $NAME @ $WHAT"
 fi
 
 [ -d "$WORK/$APP" ] || { echo "verify: build produced no $APP in $WORK" >&2; exit 1; }
@@ -830,12 +896,15 @@ drive || VERDICT=1
 settings_procs after || true
 
 DECIDED=1
-if [ "$VERDICT" = "0" ]; then
-  say "PASS — $NAME verified in a fresh clone (artifacts: $ART/)"
-else
-  say "FAIL — $NAME (artifacts: $ART/)" >&2
+if [ "$VERDICT" != "0" ]; then
+  say "FAIL — $NAME @ $WHAT (artifacts: $ART/)" >&2
   DROPS="$(grep -c '^[0-9:]* ' "$SSH_DROPS" 2>/dev/null || true)"
   [ "${DROPS:-0}" = 0 ] \
     || say "lab: ssh to the clone dropped $DROPS time(s) in this run ($SSH_DROPS) — suspect the clone before $NAME" >&2
+elif [ -n "$PATCH" ]; then
+  # Without the word PASS: this says nothing about the product.
+  say "PATCHED BUILD, not the product: the gate is green — $NAME @ $WHAT (artifacts: $ART/)"
+else
+  say "PASS — $NAME @ $WHAT verified in a fresh clone (artifacts: $ART/)"
 fi
 exit "$VERDICT"
