@@ -40,14 +40,14 @@ count_log() {
   grep -c -- "$1" "$ART/app.log" || true
 }
 
-# wait_count <pattern> <n> — poll the app log every second (10 tries)
-# until exactly <n> lines match. Returns 1 if it never gets there.
-wait_count() {
-  for _ in $(seq 1 10); do
-    sleep 1
-    [ "$(count_log "$1")" = "$2" ] && return 0
-  done
-  return 1
+logged() { [ "$(count_log "$1")" = "$2" ]; } # <pattern> <n>
+
+# keypad_read — perch's reader labels ten elements or more in the front app.
+# HINTS is how many.
+keypad_read() {
+  vm "$GUEST_APP/Contents/MacOS/perch" ax --dump >"$ART/ax-dump.txt" 2>"$ART/ax-dump.err" || return 1
+  HINTS="$(sed -n 's/^found \([0-9]*\) labelable.*/\1/p' "$ART/ax-dump.txt")"
+  [ "${HINTS:-0}" -ge 10 ]
 }
 
 drive() {
@@ -55,9 +55,7 @@ drive() {
 
   # Frontmost target first: the dump and the overlay both read
   # whatever is frontmost, and a bare desktop labels nothing.
-  vmsh 'open -a Calculator' || { fail "could not open Calculator"; return 1; }
-  wait_proc "Calculator" || { fail "Calculator never started"; return 1; }
-  sleep 2
+  open_calculator || return 1
 
   # Daemon-proof: the controller's own line is the ready signal.
   launch_and_wait "/Contents/MacOS/perch" "perch daemon" "controller: started" || return 1
@@ -71,23 +69,15 @@ drive() {
   # keypad-sized set of Buttons; the roles flip below is what makes
   # the count attributable to OUR config. First dump after boot can
   # lag while Calculator finishes rendering, so poll.
-  local n=0
-  for _ in $(seq 1 10); do
-    sleep 2
-    vm "$perch" ax --dump >"$ART/ax-dump.txt" 2>"$ART/ax-dump.err" || continue
-    n="$(sed -n 's/^found \([0-9]*\) labelable.*/\1/p' "$ART/ax-dump.txt")"
-    [ -n "$n" ] && [ "$n" -ge 10 ] && break
-    n=0
-  done
-  if [ "$n" -lt 10 ]; then
-    fail "perch's AX reader never enumerated Calculator's keypad (found ${n:-0}; see $ART/ax-dump.txt, $ART/ax-dump.err)"
+  poll 20 keypad_read || {
+    fail "perch's AX reader never enumerated Calculator's keypad (found ${HINTS:-0}; see $ART/ax-dump.txt, $ART/ax-dump.err)"
     return 1
-  fi
+  }
   grep -q "dump-ax → com.apple.calculator" "$ART/ax-dump.txt" || {
     fail "ax --dump read some other frontmost app (see $ART/ax-dump.txt)"
     return 1
   }
-  say "reader-proof — perch's AXSource enumerates Calculator ($n Buttons)"
+  say "reader-proof — perch's AXSource enumerates Calculator ($HINTS Buttons)"
 
   # Overlay-proof BEFORE the config flip: the daemon read the fixture
   # at startup, and the flip below must not race the activation.
@@ -144,7 +134,7 @@ drive() {
 
   # The running daemon: one fs reload, then an activation that finds
   # nothing to label — its own AXSource now walks for sliders.
-  wait_count "$reload_line" 1 || {
+  poll 10 logged "$reload_line" 1 || {
     fail "the daemon did not reload once after the atomic replace (want 1 '$reload_line', got $(count_log "$reload_line"); see $ART/app.log)"
     return 1
   }
@@ -152,7 +142,7 @@ drive() {
     fail "overlay --activate refused after the atomic replace"
     return 1
   }
-  wait_count "$empty_line" 1 || {
+  poll 10 logged "$empty_line" 1 || {
     fail "the daemon still labels Calculator after the atomic replace — the reload did not reach its AXSource (see $ART/app.log)"
     return 1
   }
@@ -169,7 +159,7 @@ drive() {
     fail "cp replaced config.toml (inode $ino1 -> $ino2) — the in-place leg proves nothing"
     return 1
   }
-  wait_count "$reload_line" 2 || {
+  poll 10 logged "$reload_line" 2 || {
     fail "the daemon did not reload once after the in-place write (want 2 '$reload_line' in all, got $(count_log "$reload_line"); see $ART/app.log)"
     return 1
   }
@@ -177,7 +167,7 @@ drive() {
     fail "overlay --activate refused after the in-place write"
     return 1
   }
-  wait_count "$hint_line" 2 || {
+  poll 10 logged "$hint_line" 2 || {
     fail "the daemon did not label Calculator again after the in-place write (see $ART/app.log)"
     return 1
   }
@@ -194,7 +184,5 @@ drive() {
   }
   say "hot-reload-proof — each save reloaded the running daemon exactly once"
 
-  vm pkill -f "/Contents/MacOS/perch" >/dev/null 2>&1 || true
-  vm pkill -x Calculator >/dev/null 2>&1 || true
   return 0
 }

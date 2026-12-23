@@ -29,19 +29,6 @@ REGION=280,110,560,420
 # Over TextEdit too, and clear of every panel: a click there closes the tome.
 AWAY="900 640"
 
-# ax_frame <ax-listing> <label> -> "x y w h" of the first element whose line
-# carries <label> and a frame; exit 1 when none does.
-ax_frame() {
-  grep -m1 -- "$2" "$1" | sed -nE 's/.* at \(([0-9]+),([0-9]+)\) ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/p' | grep .
-}
-
-# ax_centre "x y w h" -> "cx cy" (integer centre of the frame).
-ax_centre() {
-  local x y w h
-  read -r x y w h <<<"$1"
-  echo "$((x + w / 2)) $((y + h / 2))"
-}
-
 # tome_config <keys of [tome]> <tables> — save the fixture with those keys in
 # place of its theme, and the tables after it.
 tome_config() {
@@ -83,9 +70,9 @@ list_and_delete() {
   # itself (`… value="Alpha" at (x,y) wxh`), never from the fixture: the
   # panel anchors on the cursor and its rows lay out from the font size,
   # so a hard-coded offset would silently drift with either.
-  local alpha delete
-  alpha=$(ax_frame "$ART/tome-ax.txt" '"Alpha"') || { fail "Alpha row has no AX frame (see $ART/tome-ax.txt)"; return 1; }
-  click $(ax_centre "$alpha") right
+  local at
+  at=$(ax_centre "$ART/tome-ax.txt" '"Alpha"') || { fail "Alpha row has no AX frame (see $ART/tome-ax.txt)"; return 1; }
+  click $at right
   sleep 2
   ax_dump Wand tome-ax-menu || { fail "capsule-ax-dump Wand failed after right-click (see $ART/tome-ax-menu.err)"; return 1; }
   assert_labels "$ART/tome-ax-menu.txt" "row context menu did not open (wand#128)" \
@@ -93,8 +80,8 @@ list_and_delete() {
   say "row context menu open — AX lists Delete"
   snap_bonus tome-context-menu
 
-  delete=$(ax_frame "$ART/tome-ax-menu.txt" '"Delete"') || { fail "Delete entry has no AX frame (see $ART/tome-ax-menu.txt)"; return 1; }
-  click $(ax_centre "$delete") left
+  at=$(ax_centre "$ART/tome-ax-menu.txt" '"Delete"') || { fail "Delete entry has no AX frame (see $ART/tome-ax-menu.txt)"; return 1; }
+  click $at left
   sleep 2
   ax_dump Wand tome-ax-after || { fail "capsule-ax-dump Wand failed after Delete (see $ART/tome-ax-after.err)"; return 1; }
   if grep -q '"Alpha"' "$ART/tome-ax-after.txt"; then
@@ -112,9 +99,9 @@ surfaces() {
   # without line-pets lays out the same way.
   look tome-list 'theme = "system"' "" "" up+600
   local list="$ART/tome-list.txt" alpha beta sort_ bell lines
-  alpha=$(ax_frame "$list" '"Alpha"') && beta=$(ax_frame "$list" '"Beta"') \
-    && sort_=$(ax_centre "$(ax_frame "$list" '"Sort"')") && bell=$(ax_centre "$(ax_frame "$list" '"Bell"')") \
-    && lines=$(ax_centre "$(ax_frame "$list" '"Lines"')") \
+  alpha=$(ax_centre "$list" '"Alpha"') && beta=$(ax_frame "$list" '"Beta"') \
+    && sort_=$(ax_centre "$list" '"Sort"') && bell=$(ax_centre "$list" '"Bell"') \
+    && lines=$(ax_centre "$list" '"Lines"') \
     || { fail "the default tome is missing rows (see $list)"; return 1; }
 
   # --- child panels -----------------------------------------------------------
@@ -136,14 +123,14 @@ surfaces() {
   REGION=280,110,744,420 look tome-labeled-toolbar-root $'theme = "system"\nlayout = "labeled-toolbar"' "" "" up+600
   assert_labels "$ART/tome-labeled-toolbar-root.txt" "the labeled toolbar is missing entries" '"Alpha"' '"Sort"' '"Lines"'
   local pill
-  pill=$(ax_frame "$ART/tome-labeled-toolbar-root.txt" '"Sort"') \
-    && REGION=280,110,744,420 look tome-labeled-toolbar $'theme = "system"\nlayout = "labeled-toolbar"' "" "$(hover "$(ax_centre "$pill")" child)" child+600 \
+  pill=$(ax_centre "$ART/tome-labeled-toolbar-root.txt" '"Sort"') \
+    && REGION=280,110,744,420 look tome-labeled-toolbar $'theme = "system"\nlayout = "labeled-toolbar"' "" "$(hover "$pill" child)" child+600 \
     && assert_labels "$ART/tome-labeled-toolbar.txt" "the labeled toolbar's folder did not open its child panel" '"By Name"' '"By Date"'
 
   # --- DnD sort: Alpha onto the lower half of Beta ----------------------------
   # The first drag of a process can take over half a second to draw itself.
   local ax ay bx by bw bh
-  read -r ax ay <<<"$(ax_centre "$alpha")"; read -r bx by bw bh <<<"$beta"
+  read -r ax ay <<<"$alpha"; read -r bx by bw bh <<<"$beta"
   look tome-dnd 'theme = "system"' "" \
     "\"\$CLICK\" drag left $ax,$ay $ax,$((ay + 10)) $((ax + 20)),$((by + bh)) hold=2 | sed 's/down/grab/; s/up/drop/'" \
     hold+1800 drop+800
@@ -220,6 +207,5 @@ drive() {
   app_log >"$ART/app.log"
   say "$(find "$ART" -name 'tome-*.png' | grep -c .) pictures: $(sed -nE 's/.*\.png ([0-9]+x[0-9]+ px, scale [0-9.]+),.*/\1/p' "$ART/tome-list.film" | head -1)"
 
-  vm pkill -f "/Contents/MacOS/wand" >/dev/null 2>&1 || true
   return 0
 }

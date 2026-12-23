@@ -37,6 +37,5 @@ drive() {
 
   snap_bonus prism-gallery
 
-  vm pkill -f "/Contents/MacOS/prism" >/dev/null 2>&1 || true
   return 0
 }

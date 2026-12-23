@@ -2,8 +2,7 @@
 # capsule driver: facet — the tree panel's window shell and the overlays
 # around it.
 #
-# Sourced by verify.sh (helpers: vm, vmsh, pb, click, launch_and_wait,
-# ax_wait, ax_dump, assert_labels, snap_bonus, app_log, fail, say).
+# Sourced by verify.sh, through whose helpers it reaches the guest.
 #
 # facet t-yv9m moved the tree panel onto sill's window shell
 # (`makeWindowShell`, key gated by `keyMode`), the line pets, the hover
@@ -48,15 +47,6 @@ PET_OUTSET=24
 # must put the panel back.
 TREE_X=40 TREE_Y=80 TREE_W=260 TREE_H=360
 
-# summon_tree — `view --open tree` is fire-and-forget over the DNC; re-send it.
-summon_tree() {
-  for _ in $(seq 1 10); do
-    vm "$GUEST_APP/Contents/MacOS/facet" view --open tree
-    ax_wait facet tree-ax 1 -i "Alpha" && return 0
-  done
-  return 1
-}
-
 # take_key — re-send `view --open tree` (idempotent; it re-keys the tree) until
 # the last `panelKey` line of the FACET_DEBUG log is `gained`.
 take_key() {
@@ -68,38 +58,22 @@ take_key() {
   return 1
 }
 
-# keys <peekaboo type args> — peekaboo in this process, visual feedback off.
-keys() {
-  vm env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false "$PB" type "$@" \
-    >/dev/null 2>>"$ART/keys.err" || say "lab: peekaboo type $* failed (see $ART/keys.err)"
-}
-
 # tiled_on <ws> — how many windows facet last tiled on workspace <ws> (its
 # FACET_DEBUG `native: tile WS <ws> frames=N` line), or empty.
 tiled_on() {
   app_log | sed -nE "s/.*native: tile WS $1 frames=([0-9]+).*/\\1/p" | tail -1
 }
 
-# wait_tiled <ws> <n> — poll until facet last tiled <n> windows on <ws>.
-wait_tiled() {
-  for _ in $(seq 1 20); do
-    [ "$(tiled_on "$1")" = "$2" ] && return 0
-    sleep 1
-  done
-  return 1
-}
+tiled() { [ "$(tiled_on "$1")" = "$2" ]; } # <ws> <n>
 
 # focus_ws <n> — `workspace --focus <n>`, then wait for facet's
 # `native: switchWorkspace … -> …` line.
+switches() { app_log | grep -c 'native: switchWorkspace ' || true; }
+switched_since() { [ "$(switches)" -gt "$1" ]; }
 focus_ws() {
-  local before
-  before=$(app_log | grep -c 'native: switchWorkspace ' || true)
+  local before; before="$(switches)"
   vm "$GUEST_APP/Contents/MacOS/facet" workspace --focus "$1" >/dev/null 2>&1 || true
-  for _ in $(seq 1 10); do
-    [ "$(app_log | grep -c 'native: switchWorkspace ' || true)" -gt "$before" ] && return 0
-    sleep 1
-  done
-  return 1
+  poll 10 switched_since "$before"
 }
 
 # seed_windows — red-1 and blue-1 open on Alpha (the active workspace) and
@@ -121,27 +95,22 @@ seed_windows() {
     vm open -a TextEdit "/Users/admin/capsule-seed/$n.txt"
     sleep 3
   done
-  wait_tiled 1 2 || say "lab: facet never tiled red-1 | blue-1 on Alpha (last count: $(tiled_on 1))"
+  poll 20 tiled 1 2 || say "lab: facet never tiled red-1 | blue-1 on Alpha (last count: $(tiled_on 1))"
   focus_ws 2 || say "lab: no switch to Beta logged"
   vm open -a TextEdit /Users/admin/capsule-seed/green-1.txt
-  wait_tiled 2 1 || say "lab: facet never tiled green-1 on Beta (last count: $(tiled_on 2))"
+  poll 20 tiled 2 1 || say "lab: facet never tiled green-1 on Beta (last count: $(tiled_on 2))"
   focus_ws 1 || say "lab: no switch back to Alpha logged"
-  wait_tiled 1 2 || say "lab: Alpha does not tile two windows after the seed (last count: $(tiled_on 1))"
+  poll 20 tiled 1 2 || say "lab: Alpha does not tile two windows after the seed (last count: $(tiled_on 1))"
   sleep 2
 }
 
 # windows_of <dump> — one "x y w h" line per top-level window of an AX dump.
-windows_of() {
-  perl -ne 'print "$1 $2 $3 $4\n" if /^AXWindow\S*.*at \(([-0-9]+),([-0-9]+)\) ([0-9]+)x([0-9]+)/' "$1"
-}
+windows_of() { ax_frames "$1" '^AXWindow'; }
 
 # panel_of <dump> — "x y w h" of the top-level window whose subtree holds the
 # Alpha header (the tree panel). Empty when there is none.
 panel_of() {
-  perl -ne '
-    $cur = "$1 $2 $3 $4" if /^AXWindow\S*.*at \(([-0-9]+),([-0-9]+)\) ([0-9]+)x([0-9]+)/;
-    if (/(?i)alpha/ && defined $cur) { print "$cur\n"; exit }
-  ' "$1"
+  awk '/^AXWindow/ { window = $0 } tolower($0) ~ /alpha/ && window { print window; exit }' "$1" | ax_frame - .
 }
 
 # has_window <dump> <x> <y> <w> <h> — a top-level window within 2 pt of it.
@@ -168,6 +137,16 @@ others_of() {
   done < <(windows_of "$f")
 }
 
+# preview_up <panel x y w h> — dump facet's windows, and keep those that can be
+# the preview in preview-others.txt. The popover is at most 320 pt wide (facet's
+# popoverFrame); the width filter keeps a DnD veil left over from step 4
+# (>= 400) from passing for it.
+preview_up() {
+  ax_dump facet preview || return 1
+  others_of "$ART/preview.txt" "$@" | awk '$3 <= 320' >"$ART/preview-others.txt"
+  [ -s "$ART/preview-others.txt" ]
+}
+
 # inventory <dump> <name> — keep every top-level facet window line (role,
 # subrole, frame) in $ART/windows-<name>.txt, and say any 500x500 one.
 inventory() {
@@ -177,30 +156,14 @@ inventory() {
   fi
 }
 
-# center_of <file> <perl-regex> — centre "x y" of the first AX line matching.
-center_of() {
-  perl -ne '
-    BEGIN { $re = shift @ARGV }
-    next unless /$re/;
-    if (/at \(([-0-9.]+),\s*([-0-9.]+)\)\s*([0-9.]+)x([0-9.]+)/) {
-      printf "%d %d\n", $1 + $3 / 2, $2 + $4 / 2; exit
-    }
-  ' "$2" "$1"
-}
-
 # te_window <dump> <name> — "x y w h" of TextEdit's window titled <name>.
-te_window() {
-  perl -ne '
-    BEGIN { $n = shift @ARGV }
-    print "$1 $2 $3 $4\n" if /^AXWindow\S*.*title="\Q$n\E[^"]*".*at \(([-0-9]+),([-0-9]+)\) ([0-9]+)x([0-9]+)/;
-  ' "$2" "$1" | head -1
-}
+te_window() { ax_frame "$1" "^AXWindow.* title=\"$2"; }
 
 # front_window_title — the title of TextEdit's frontmost window (AXWindows
 # lists front to back), or empty.
 front_window_title() {
   ax_dump TextEdit "$1" || return 0
-  perl -ne 'if (/^AXWindow\S*.*title="([^"]*)"/) { print "$1\n"; exit }' "$ART/$1.txt"
+  sed -nE 's/^AXWindow.* title="([^"]*)".*/\1/p' "$ART/$1.txt" | sed -n 1p
 }
 
 failed_log() { app_log >"$ART/app.log"; }
@@ -224,7 +187,7 @@ drive() {
   if ax_dump facet launch; then inventory "$ART/launch.txt" launch; fi
 
   seed_windows
-  summon_tree || {
+  summon_until "view --open tree" tree-ax 10 -i "Alpha" || {
     failed_log
     fail "tree never showed the fixture workspaces (see $ART/tree-ax.txt, $ART/app.log)"
     return 1
@@ -421,7 +384,7 @@ SAMPLER
   tree_passive || say "lab?: the tree is not passive before step 5 (last nav line: $(last_nav_line))"
   for row in $order; do
     ax_dump facet rows-$row || { failed_log; fail "AX dump of the tree rows failed"; return 1; }
-    read -r gx gy <<<"$(center_of "$ART/rows-$row.txt" "(?i)$row")"
+    read -r gx gy <<<"$(ax_centre "$ART/rows-$row.txt" -i "$row")"
     [ -n "$gy" ] || { fail "5. no $row row in the tree (see $ART/rows-$row.txt)"; continue; }
     wakes=$(app_log | grep -c 'panelKey gained' || true)
     lclick "$gx" "$gy" left
@@ -456,7 +419,7 @@ SAMPLER
   # workspace previews it.
   tree_passive || say "lab?: the tree is not passive before step 6 (last nav line: $(last_nav_line))"
   ax_dump facet rows || { failed_log; fail "AX dump of the tree rows failed"; return 1; }
-  read -r gx gy <<<"$(center_of "$ART/rows.txt" '(?i)green-1')"
+  read -r gx gy <<<"$(ax_centre "$ART/rows.txt" -i green-1)"
   if [ -z "$gy" ]; then
     fail "6. no green-1 row in the tree (is it on Beta? see $ART/rows.txt, $ART/app.log)"
   else
@@ -475,18 +438,10 @@ SAMPLER
     # on the row, and the tree may hold key here (the alert came before the
     # click, or not at all).
     lclick "$tex" "$tey" left
-    for i in $(seq 1 10); do tree_passive && break; sleep 1; done
-    tree_passive || say "lab?: the tree is not passive before the second click (last nav line: $(last_nav_line))"
+    poll 10 tree_passive || say "lab?: the tree is not passive before the second click (last nav line: $(last_nav_line))"
     lclick "$gx" "$gy" left
-    # The capture can take seconds in the guest. The popover is at most 320 pt
-    # wide (facet's popoverFrame); the width filter keeps a DnD veil left over
-    # from step 4 (>= 400) from passing for it.
-    for i in $(seq 1 10); do
-      sleep 1
-      ax_dump facet preview || continue
-      others_of "$ART/preview.txt" "$px" "$py" "$pw" "$ph" | awk '$3 <= 320' >"$ART/preview-others.txt"
-      [ -s "$ART/preview-others.txt" ] && break
-    done
+    # The capture can take seconds in the guest.
+    poll 10 preview_up "$px" "$py" "$pw" "$ph"
     [ -s "$ART/preview.txt" ] || { fail "AX dump during the preview failed"; return 1; }
     inventory "$ART/preview.txt" preview
     if [ -s "$ART/preview-others.txt" ]; then
@@ -507,6 +462,5 @@ SAMPLER
   sleep 2
   snap_bonus facet-shell
 
-  vm pkill -f "/Contents/MacOS/facet" >/dev/null 2>&1 || true
   [ "${VERDICT:-0}" = 0 ]
 }

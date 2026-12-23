@@ -36,16 +36,6 @@ seed_windows() {
   sleep 3
 }
 
-# summon_tree <artifact-name> — `view --open tree` is fire-and-forget over the
-# DNC, so re-send it each round rather than trusting the first post.
-summon_tree() {
-  for _ in $(seq 1 10); do
-    vm "$GUEST_APP/Contents/MacOS/facet" view --open tree
-    ax_wait facet "$1" 1 -i "workspace" && return 0
-  done
-  return 1
-}
-
 drive() {
   launch_and_wait "/Contents/MacOS/facet" "facet server" "refresh fetched" || return 1
 
@@ -63,7 +53,7 @@ drive() {
     return 1
   fi
 
-  summon_tree tree-ax-before || {
+  summon_until "view --open tree" tree-ax-before 10 -i "workspace" || {
     app_log >"$ART/app.log"
     fail "tree never rendered workspaces (see $ART/tree-ax-before.txt, $ART/app.log)"
     return 1
@@ -75,16 +65,10 @@ drive() {
   [ "$PHASE" = "probe" ] && return 0
 
   # --- drag phase -----------------------------------------------------
-  # Header rects come from the AX dump the probe just wrote. capsule-ax-dump
-  # prints `… at (x,y) WxH`; the workspace headers are the AXHeading rows
+  # Header rects come from the AX dump the probe just wrote: the AXHeading rows
   # whose desc carries the degrade's "workspace · N" label.
-  # perl, not awk: macOS ships BSD awk, whose `match()` takes no capture-array
-  # third argument, so the gawk idiom is a syntax error here.
   local geom
-  geom="$(perl -ne '
-    next unless /AXHeading/ && /workspace/i;
-    print "$1 $2 $3 $4\n" if /at \(([-0-9.]+),\s*([-0-9.]+)\)\s*([0-9.]+)x([0-9.]+)/;
-  ' "$ART/tree-ax-before.txt")"
+  geom="$(ax_frames "$ART/tree-ax-before.txt" -i 'AXHeading.*workspace')"
 
   local n; n="$(printf '%s\n' "$geom" | grep -c . || true)"
   if [ "${n:-0}" -lt 2 ]; then
@@ -100,10 +84,8 @@ drive() {
   # Source = the SECOND header (dragging the first onto itself resolves to
   # t == g and is rejected before the escape band is reached).
   local from_x from_y to_x to_y
-  from_x="$(printf '%.0f' "$(echo "$sx + $sw / 2" | bc -l)")"
-  from_y="$(printf '%.0f' "$(echo "$sy + $sh / 2" | bc -l)")"
-  to_x="$from_x"
-  to_y="$(printf '%.0f' "$(echo "$fy - $DY" | bc -l)")"
+  from_x=$((sx + sw / 2)) from_y=$((sy + sh / 2))
+  to_x=$from_x to_y=$((fy - DY))
 
   say "drag: header2 ($from_x,$from_y) -> ($to_x,$to_y) = ${DY}pt above header1 top ($fy)"
   echo "from=($from_x,$from_y) to=($to_x,$to_y) header1_top=$fy dy=$DY" >"$ART/drag-aim.txt"
@@ -132,6 +114,5 @@ drive() {
   grep -c "moveWindow" "$ART/app-after.log" 2>/dev/null \
     | sed 's/^/moveWindow log lines: /' | while read -r l; do say "$l"; done
 
-  vm pkill -f "/Contents/MacOS/facet" >/dev/null 2>&1 || true
   return 0
 }

@@ -334,12 +334,15 @@ base baked the same day by `make bake`.
 | assert | host | AX tier gates; pixels are a bonus artifact |
 
 The **driver runs on the host** and reaches into the guest through
-`vm` / `pb` / `click` / `ax_dump` / `snap`, and through the composed
-helpers every driver shares — `launch_and_wait` / `ax_wait` /
-`assert_labels` / `snap_bonus` (2026-09-05: the same four blocks had
-been re-implemented in up to seven drivers). That keeps the guest
+`vm` / `pb` / `click` / `keys` / `ax_dump` / `snap`, and through the
+composed helpers that drivers share: `launch_and_wait`, `summon_until`,
+`open_calculator`, `poll`, `ax_wait`, `ax_frame` / `ax_centre`,
+`assert_labels`, `snap_bonus`, `film`. Each is in `verify.sh` because copies
+in the drivers drift apart: until 2026-12-23 wand's and glance's parser of an
+AX frame skipped an element left of the screen, and facet's did not. That keeps the guest
 toolchain-free (JSON is parsed here) and keeps a driver readable as a
-sequence of intentions rather than SSH quoting.
+sequence of intentions rather than SSH quoting. A driver does not end the
+apps that it started: the loop destroys the clone with them.
 
 **Build in a detached worktree, not in the app's checkout.** The loop
 does `git worktree add --detach ~/.tart/capsule-work/<x>` and builds
@@ -551,7 +554,7 @@ app" claim from design into measurement.
 | file | role | copy from wand, then change |
 |---|---|---|
 | `profiles/<app>.toml` | the per-app variable surface | `worktree`/`branch` → the app repo + ref; `app` → its bundle name; `build` → its package script, forced to sign ad-hoc (§An app the loop launches needs no signing identity); `fixture-dest` → the config path the app reads; `launch-env` → its debug env var; `launch-stdin` → for an app that shows its input (glance), the guest file it gets on stdin |
-| `drivers/<app>-<x>.sh` | `drive()` = `launch_and_wait` (with the app's ready log line), poke, `ax_wait` + `assert_labels`, `snap_bonus` | the poke (wand: middle-click; facet: a client-mode `view --open tree` invocation of the same binary) and the AX assert (the fixture's labels); everything else is the shared helpers, never a per-driver copy. Flags for the app follow the ready line in `launch_and_wait` |
+| `drivers/<app>-<x>.sh` | `drive()` = `launch_and_wait` (with the app's ready log line), poke, `ax_wait` + `assert_labels`, `snap_bonus` | the poke (wand: middle-click; facet: `summon_until`, a client-mode `view --open tree` invocation of the same binary) and the AX assert (the fixture's labels); everything else is the shared helpers, never a per-driver copy. Flags for the app follow the ready line in `launch_and_wait` |
 | `fixtures/<app>-<x>.toml` | a COMPLETE app config making the GUI deterministic | declare named, unmistakable content (facet: two labeled workspaces) so the assert proves *this* config rendered, not any default |
 
 What generalized without change: the detached-worktree host build, the
@@ -665,12 +668,13 @@ clone against facet `main` 4880c12):
   desktop (tree only)`; the tree keeps rendering the synthesized
   section as `MATCHED · <label>`. `facet-isolate` gates on the two log
   lines plus the absence of any `index (label)` cell afterwards.
-- **A full-screen near-black overlay composites to ~85 KB at
-  1024x768** — below the 100 KB "composited" floor `snap` had used, so
-  the grid / rail screenshots were reported as uncomposited splash
-  after 12 retries while being the real frame. The floor is now 50 KB
-  (splash measured 22 KB); a future overlay darker than that would
-  again cost only the bonus artifact, never a verdict.
+- **A full-screen near-black overlay is a small capture**: 29 KB for the
+  grid and the rail at 1024x768 px, and 84-85 KB at 2x. The boot splash is
+  22 KB at 1024x768 px. Twice the floor of `snap` was above the overlay, first
+  at 100 KB and then, once the display was pinned to 1x, at 50 KB. Each time
+  the real frame was reported as an uncomposited splash after 12 tries. The
+  floor is 25 KB (2026-12-23). An overlay smaller than that costs those tries
+  and a wrong line in the log, never a verdict.
 
 ### Keys into an app that takes key (facet-edit, 2026-12-15)
 
@@ -918,10 +922,62 @@ for it with a count of retries:
   | `glance` | `panel presented` (GLANCE_DEBUG; logged once per launch, after the dismiss monitors are installed) |
   | `sill-prism` | none: prism logs nothing, so the driver polls its gallery's AX for as long |
 
-- **A copy that scp itself failed is retried.** Two of four perch runs
-  died on the fixture copy with `scp: Connection closed` (exit 255) while
-  another session's VM ran (t-hx78; cause not measured). `vmput` and
-  `vmget` retry an exit 255 up to three times and say each retry.
+- **A command that may run twice is sent again when its connection drops.**
+  Two of four perch runs died on the fixture copy with `scp: Connection
+  closed` (exit 255) while another session's VM ran (t-hx78; cause not
+  measured), and one run on the first command after its clone came up
+  (t-spxj). `resend` runs such a command up to three times and says each
+  drop: the copies, `caffeinate`, and the reading of the grants. A driver's
+  command is not sent again once the login is through, because the guest may
+  have run it already.
+
+Six things stopped a run with nothing wrong in the app or the clone, most
+often on a loaded host (projects t-z720, 2026-12-23):
+
+- **One read of the login's log took over 8 minutes** (2026-12-22). It takes
+  about 1 s on a clone at rest. The guest cuts each read off after
+  `LOG_READ_SECS` (60 s), and the loop fails after `LOGIN_SECS` (600 s) with
+  the exit status of every read.
+- **`tart list` fails while another session deletes or clones a VM.** It reads
+  the config of every VM. When one goes away in between, it lists nothing and
+  exits 1 with `The file “config.json” couldn’t be opened because there is no
+  such file`. Beside a loop that cloned and deleted a VM, 4 of 72 lists
+  failed (tart 2.30.6). A gate that had reported a base as missing from the
+  tart store, with the base there (t-4wks), fits this. `verify.sh` asks `tart get` for the
+  one VM that it means: 35 of 35 answered beside the same loop.
+- **A dropped ssh ended a run without a verdict.** `set -e` ends the loop at a
+  failed command, and the exit status of a dropped ssh is 255. The loop's exit
+  trap says `no verdict` and the exit status when neither PASS nor FAIL was
+  said.
+- **macOS on the host drops the packets of an ssh to the clone.** The kernel's
+  log names the connection, with `reason: NECP`: that is the Local Network
+  privacy of macOS. The guest repeats its answer for 18 s and gives up. The
+  ssh hears of it at its first keepalive, 40 s after the last answer, and
+  exits 255. An ssh that is still connecting ends with `Connection timed out
+  during banner exchange`. Ten connections of this Mac ended so between 08:40
+  and 09:15 on 2026-12-23, and 3 of 12 gates met one.
+
+  It comes in spells of minutes, in which the system logs `Got local network
+  blocked notification` for each new connection. The spell of 09:48 began when
+  `nesessionmanager` logged `Updating policies`. In it, 210 short ssh commands
+  all ended well, so few connections are lost. The app that the terminal runs
+  in is not the cause: an ssh that was its own responsible process got the
+  same notifications. This lists the drops:
+
+  ```sh
+  log show --last 1h --predicate 'process == "kernel" AND eventMessage CONTAINS "reason: NECP"'
+  ```
+
+  The loop tries an ssh again when it failed before the login, because it has
+  sent no command by then. After the login only `resend` does. `ssh-drops.log`
+  keeps what ssh said.
+- **A command had 5 s to connect.** On a host at load 34 to 56, an ssh that
+  only echoes took up to 7 s. It has 15 s (`ConnectTimeout`).
+- **A clone of a good base was refused once for a missing Accessibility grant**
+  (t-4wks). The cause is not known. The report of the grants comes over one
+  ssh, and an empty report read as a missing grant. The loop tells the two
+  apart, and on either it keeps the report (`permissions.txt`) and the rows
+  of the system's TCC database (`tcc.txt`).
 
 **Sweep on the tidied image** (2026-12-15, capsule 4e48303 and, for
 facet-shell, 21d648d; one VM at a time; host load average 16-38 before

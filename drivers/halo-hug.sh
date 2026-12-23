@@ -32,15 +32,6 @@
 #      counts two. Only a daemon reading OUR file at OUR path reacts
 #      to these edits.
 
-# win_wh <dumpfile> — echo "W H" of the first AXWindow line, or fail.
-win_wh() {
-  awk '/^ *AXWindow/ {
-    if (match($0, /[0-9]+x[0-9]+$/)) {
-      split(substr($0, RSTART, RLENGTH), d, "x"); print d[1], d[2]; exit 0
-    }
-  }' "$1" | grep . || return 1
-}
-
 # wait_hug <yes|no> <artifact-name> <calc-w> <calc-h> — poll halo's AX
 # dump every 2 s (5 tries) until its overlay hugs Calculator (+48/+48,
 # ±2 for AX rounding) or, for `no`, does not: no overlay at all, or one
@@ -51,7 +42,7 @@ wait_hug() {
     sleep 2
     ax_dump halo "$name" || continue
     hugging=no
-    if read -r w h < <(win_wh "$ART/$name.txt"); then
+    if read -r _ _ w h < <(ax_frame "$ART/$name.txt" '^AXWindow'); then
       dw=$((w - cw - 48)) dh=$((h - ch - 48))
       [ "${dw#-}" -le 2 ] && [ "${dh#-}" -le 2 ] && hugging=yes
     fi
@@ -64,16 +55,14 @@ drive() {
   # The hug target must exist BEFORE halo looks for a frontmost window.
   # `open` re-parents Calculator to launchd, which is fine — Calculator
   # holds no grants; only halo must stay an SSH child.
-  vmsh 'open -a Calculator' || { fail "could not open Calculator"; return 1; }
-  wait_proc "Calculator" || { fail "Calculator never started"; return 1; }
-  sleep 2
+  open_calculator || return 1
 
   launch_and_wait "/Contents/MacOS/halo" "halo" "halo up" || return 1
 
   # SkyLight subscription + first update tick; poll for the overlay
   # window rather than trusting one fixed sleep.
   local cw ch hw hh
-  if ! ax_wait halo halo-ax 10 '^ *AXWindow'; then
+  if ! ax_wait halo halo-ax 10 '^AXWindow'; then
     app_log >"$ART/app.log"
     fail "halo never showed its overlay window (see $ART/halo-ax.txt, $ART/app.log)"
     return 1
@@ -84,11 +73,11 @@ drive() {
     fail "capsule-ax-dump Calculator failed (see $ART/calc-ax.err)"
     return 1
   }
-  read -r cw ch < <(win_wh "$ART/calc-ax.txt") || {
+  read -r _ _ cw ch < <(ax_frame "$ART/calc-ax.txt" '^AXWindow') || {
     fail "no Calculator AXWindow frame to measure against (see $ART/calc-ax.txt)"
     return 1
   }
-  read -r hw hh < <(win_wh "$ART/halo-ax.txt")
+  read -r _ _ hw hh < <(ax_frame "$ART/halo-ax.txt" '^AXWindow')
   # glowPad = 24 per side -> +48 exactly; ±2 absorbs AX rounding.
   local dw=$((hw - cw - 48)) dh=$((hh - ch - 48))
   if [ "${dw#-}" -gt 2 ] || [ "${dh#-}" -gt 2 ]; then
@@ -146,7 +135,5 @@ drive() {
   }
   say "each save reloaded exactly once"
 
-  vm pkill -f "/Contents/MacOS/halo" >/dev/null 2>&1 || true
-  vm pkill -x Calculator >/dev/null 2>&1 || true
   return 0
 }
