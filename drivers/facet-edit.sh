@@ -19,9 +19,9 @@
 #     6. the field opens with the label selected; typing + Return renames the
 #        workspace in the tree                        — the same parts, second panel
 #   both
-#     7. no system window took key from an editor     — the one-time-code
-#        AutoFill opt-out in facet's Info.plist (docs/design.md, "Keys into
-#        an app that takes key"); read from the app log, so a popup that
+#     7. no system window took key from an editor     — the content type of
+#        sill's ThemedTextField (docs/design.md, "Keys into an app that
+#        takes key"); read from the app log, so a popup that
 #        happened to give key back before the next click still fails
 #
 # Nothing asserted follows a screenshot. A capture raises macOS's "bypass the
