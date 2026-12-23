@@ -360,10 +360,10 @@ drive() {
 
   # --- 8. cost --------------------------------------------------------------
   local rest pets
-  pets="$(cpu 10)" || { fail "8. lab: could not read halo's CPU time"; return 1; }
+  pets="$(cpu 10)" || { fail "8. no CPU time of halo: it ended, or ssh dropped"; return 1; }
   config '' || return 1
   sleep 1
-  rest="$(cpu 20)" || { fail "8. lab: could not read halo's CPU time"; return 1; }
+  rest="$(cpu 20)" || { fail "8. no CPU time of halo: it ended, or ssh dropped"; return 1; }
   if awk -v c="$rest" -v m="$REST_CPU_MAX" 'BEGIN { exit !(c <= m) }'; then
     say "8. halo at rest: $rest% of a core over 20 s (at most $REST_CPU_MAX%); with pets: $pets%"
   else

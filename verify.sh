@@ -695,14 +695,15 @@ tal_log() {
         /usr/bin/log show --last boot --style compact --predicate 'subsystem == \"com.apple.loginwindow.logging\" AND category == \"TAL\"'" 2>/dev/null
 }
 # login_pass — read the log into TAL until the login's pass is in it. READS
-# notes the exit status of each read: 142 is one that was cut off.
+# notes the exit status of each read: 142 is one that was cut off. Such a read
+# does not count, since it can lack the "Launching:" lines after the pass.
 TAL="" READS=""
 login_pass() {
   local rc
   while :; do
     rc=0; TAL="$(tal_log)" || rc=$?
     READS+=" $rc"
-    grep -q 'previouslyRunningApps count:' <<<"$TAL" && return 0
+    [ "$rc" = 0 ] && grep -q 'previouslyRunningApps count:' <<<"$TAL" && return 0
     [ $((SECONDS - LAB_T0)) -lt "$LOGIN_SECS" ] || return 1
     sleep 2
   done
