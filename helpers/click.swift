@@ -1,10 +1,12 @@
-// capsule-click — CGEvent click and drag poster. peekaboo has no
+// capsule-click — CGEvent click, drag, wheel and key poster. peekaboo has no
 // middle-click, and its drag is the left button only. wand opens its tome
 // on a middle-click and draws a cast with a right-button drag, so the wand
 // gates cannot be driven without this (upstream ask: helpers/UPSTREAM.md).
 //
 // usage: click <x> <y> [middle|right|left|move]
 //        click drag <middle|right|left> <x,y>… [hold=<seconds>]
+//        click wheel <x> <y> <lines>
+//        click key <virtual-key-code> [cmd]
 // Coords are CG GLOBAL (origin top-left, Y grows DOWN) — the same space
 // wand's event tap reads from `CGEvent.location`.
 //
@@ -14,6 +16,14 @@
 // It prints one line per phase, `<epoch seconds> down|turn|hold|up`, each at
 // the time the window server took that event (`turn`: every point between the
 // first and the last): the marks that `capsule-watch film` picks its frames by.
+//
+// wheel — scroll the window under the point by <lines>: a positive number
+// moves toward the end of the content.
+//
+// key — press and release one key, as a USB code would arrive (53 is Esc, 13
+// is W). With `cmd`, Command goes down before it and comes up after it.
+// `peekaboo hotkey` leaves Command down in the window server's state, and
+// the next click is then a ⌘click (measured 2026-12-22, peekaboo 3.9.4).
 //
 // Every event is posted, then WAITED FOR: the helper does not go on (or
 // exit) until the window server has taken it. The window server checks a
@@ -33,6 +43,8 @@ func usage(_ problem: String) -> Never {
         capsule-click: \(problem)
         usage: click <x> <y> [middle|right|left|move]
                click drag <middle|right|left> <x,y>… [hold=<seconds>]
+               click wheel <x> <y> <lines>
+               click key <virtual-key-code> [cmd]
 
         """.data(using: .utf8)!)
     exit(2)
@@ -64,16 +76,20 @@ let takeTimeout: UInt64 = 10_000_000_000   // ns; a starved guest took 0.33 s
 
 func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
 
+func post(_ type: CGEventType, _ button: Button?, at pt: CGPoint) {
+    let e = CGEvent(mouseEventSource: src, mouseType: type,
+                    mouseCursorPosition: pt, mouseButton: button?.cg ?? .left)
+    e?.setIntegerValueField(.mouseEventButtonNumber, value: button?.number ?? 0)
+    post(e, countedAs: type)
+}
+
 /// Post one event and return once the window server has taken it: its
 /// per-type event counter moved past the value read before the post.
-func post(_ type: CGEventType, _ button: Button?, at pt: CGPoint) {
-    guard let e = CGEvent(mouseEventSource: src, mouseType: type,
-                          mouseCursorPosition: pt, mouseButton: button?.cg ?? .left)
-    else {
+func post(_ event: CGEvent?, countedAs type: CGEventType) {
+    guard let e = event else {
         FileHandle.standardError.write("CGEvent create failed\n".data(using: .utf8)!)
         exit(3)
     }
-    e.setIntegerValueField(.mouseEventButtonNumber, value: button?.number ?? 0)
     let before = CGEventSource.counterForEventType(.hidSystemState, eventType: type)
     e.post(tap: .cghidEventTap)
     let start = now()
@@ -152,5 +168,41 @@ func drag(_ args: [String]) {
     mark("up")
 }
 
+func wheel(_ args: [String]) {
+    guard args.count == 3, let x = Double(args[0]), let y = Double(args[1]),
+          let lines = Int32(args[2]) else { usage("a wheel needs <x> <y> <lines>") }
+    moveTo(CGPoint(x: x, y: y))
+    for _ in 0..<abs(lines) {
+        // The wheel's own sign is the other way around: positive scrolls back.
+        post(CGEvent(scrollWheelEvent2Source: src, units: .line, wheelCount: 1,
+                     wheel1: lines > 0 ? -1 : 1, wheel2: 0, wheel3: 0),
+             countedAs: .scrollWheel)
+        usleep(20_000)
+    }
+}
+
+func key(_ args: [String]) {
+    guard let code = args.first.flatMap(CGKeyCode.init), args.count == 1 || args[1...] == ["cmd"]
+    else { usage("a key needs <virtual-key-code> [cmd]") }
+    let command: CGKeyCode = 55
+    let flags: CGEventFlags = args.count == 2 ? .maskCommand : []
+    func send(_ code: CGKeyCode, down: Bool, _ flags: CGEventFlags, as type: CGEventType) {
+        let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down)
+        e?.flags = flags
+        post(e, countedAs: type)
+        usleep(40_000)
+    }
+    if !flags.isEmpty { send(command, down: true, flags, as: .flagsChanged) }
+    send(code, down: true, flags, as: .keyDown)
+    send(code, down: false, flags, as: .keyUp)
+    if !flags.isEmpty { send(command, down: false, [], as: .flagsChanged) }
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
-if args.first == "drag" { drag(Array(args.dropFirst())) } else { click(args) }
+let rest = Array(args.dropFirst())
+switch args.first {
+case "drag": drag(rest)
+case "wheel": wheel(rest)
+case "key": key(rest)
+default: click(args)
+}
