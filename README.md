@@ -97,7 +97,7 @@ it drives anything when the clone lacks the Screen Recording grant. The
 grant expires about once a month, and a re-bake renews it. With the grant in
 place, a bonus picture that cannot be taken fails nothing.
 The gate of `halo-ring` and `perch-keys` is pixels. `halo-ring` samples them
-many times a second. `perch-keys` compares whole pictures, one after each key.
+many times a second. `perch-keys` takes single pictures and finds the pills in them.
 `wand` and `wand-cast` record films that nothing judges, for a comparison by
 eye ([docs/design.md](docs/design.md) §Films of a gesture).
 

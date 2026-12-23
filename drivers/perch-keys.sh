@@ -170,7 +170,6 @@ steps() {
   ended grid 1 "lab: warm-up" || return 1
 
   # --- 1. hint --------------------------------------------------------------
-  screen start
   press shift-space
   shown hint "$PILL" "$ART/keypad.spots" '' || return 1
   press "$first"
