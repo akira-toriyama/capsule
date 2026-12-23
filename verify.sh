@@ -292,9 +292,11 @@ KEY="$HOME/.tart/capsule-ssh/id_ed25519"
   echo "        machine's ~/.tart/capsule-ssh/ here (docs/design.md §Bootstrapping)" >&2
   exit 3; }
 SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
-          -o LogLevel=ERROR -o ConnectTimeout=5
+          -o LogLevel=ERROR -o ConnectTimeout=30
           -o ServerAliveInterval=40 -o ServerAliveCountMax=1)
-# ConnectTimeout covers only the start of a connection. Without the
+# ConnectTimeout covers only the start of a connection. It is long because a
+# command is not sent again: on a host at load 34 to 56, one that only echoes
+# took up to 7 s, most of it before its session began (2026-12-23). Without the
 # ServerAlive pair, an ssh whose connection had died in the guest hung for
 # 9 minutes (t-shsj); with it, ssh gives up after about a minute of silence.
 # The minute is for a loaded host, where the whole guest stalls. It comes
@@ -317,7 +319,7 @@ while [ "$TRIES" -lt 60 ]; do
   IP="$(tart ip "$VM" 2>/dev/null || true)"
   if [ -n "$IP" ]; then
     [ -z "$SLOT_T0" ] || { say "got a VM slot after $((RUN_T0 - SLOT_T0)) s"; SLOT_T0=""; }
-    SSH_ERR="$(ssh -n -o BatchMode=yes "${SSH_OPTS[@]}" "admin@$IP" true 2>&1)" \
+    SSH_ERR="$(ssh -n -o BatchMode=yes -o ConnectTimeout=5 "${SSH_OPTS[@]}" "admin@$IP" true 2>&1)" \
       && { SSH_UP=1; break; }
     printf '%s %s\n' "$(date +%T)" "${SSH_ERR:-ssh failed with no message}" >>"$ART/ssh-wait.log"
     case "$SSH_ERR" in *"Permission denied"*) break ;; esac
@@ -345,7 +347,7 @@ vmsh() { guest_ssh "$1"; }
 # is not sent again, because the guest may have run it already; `resend` is
 # for the ones that may run twice. fd 3 is the loop's stderr, since most
 # callers silence or capture their own; the count is a file, since many
-# callers are subshells.
+# callers are subshells. ssh writes its own words to the same file (-E).
 # The `exit $?` keeps the guest's shell as the command's parent. Without it
 # the shell execs the command, and ssh answers 255 for one that a signal
 # killed too: a crashed app would read as a dropped connection.
@@ -353,7 +355,7 @@ exec 3>&2
 SSH_DROPS="$ART/ssh-drops.log"
 guest_ssh() {
   local rc=0 cmd
-  ssh "${SSH_OPTS[@]}" "admin@$IP" "$1"$'\nexit $?' || rc=$?
+  ssh -E "$SSH_DROPS" "${SSH_OPTS[@]}" "admin@$IP" "$1"$'\nexit $?' || rc=$?
   if [ "$rc" = 255 ]; then
     cmd="${1//$'\n'/ }"
     printf '%s %s\n' "$(date +%T)" "$cmd" >>"$SSH_DROPS"
@@ -768,7 +770,8 @@ if [ "$VERDICT" = "0" ]; then
   say "PASS — $NAME verified in a fresh clone (artifacts: $ART/)"
 else
   say "FAIL — $NAME (artifacts: $ART/)" >&2
-  [ ! -s "$SSH_DROPS" ] \
-    || say "lab: ssh to the clone dropped $(grep -c . "$SSH_DROPS") time(s) in this run ($SSH_DROPS) — suspect the clone before $NAME" >&2
+  DROPS="$(grep -c '^[0-9:]* ' "$SSH_DROPS" 2>/dev/null || true)"
+  [ "${DROPS:-0}" = 0 ] \
+    || say "lab: ssh to the clone dropped $DROPS time(s) in this run ($SSH_DROPS) — suspect the clone before $NAME" >&2
 fi
 exit "$VERDICT"

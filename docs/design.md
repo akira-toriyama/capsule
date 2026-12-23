@@ -932,8 +932,8 @@ for it with a count of retries:
   drop: the copies, `caffeinate`, and the reading of the grants. A driver's
   command is not sent again, because the guest may have run it already.
 
-Four things stopped a run on a loaded host with nothing wrong in the app or
-the clone (projects t-z720, 2026-12-23):
+Six things stopped a run with nothing wrong in the app or the clone, most
+often on a loaded host (projects t-z720, 2026-12-23):
 
 - **One read of the login's log took over 8 minutes** (2026-12-22). It takes
   about 1 s on a clone at rest. The guest cuts each read off after
@@ -950,6 +950,24 @@ the clone (projects t-z720, 2026-12-23):
   failed command, and the exit status of a dropped ssh is 255. The loop's exit
   trap says `no verdict` and the exit status when neither PASS nor FAIL was
   said.
+- **macOS on the host drops the packets of an open ssh connection.** The
+  kernel's log names the connection, with `reason: NECP`: that is the Local
+  Network privacy of macOS. The guest repeats its answer for 18 s and gives
+  up. The ssh hears of it at its first keepalive, 40 s after the last answer,
+  and exits 255. Ten connections of this Mac ended so between 08:40 and 09:15
+  on 2026-12-23, and 3 of 12 gates met one. The privacy service logs
+  `Got local network blocked notification` with the pid of a terminal app that
+  had quit, while the `tmux` server that it had started still ran every
+  session. It is not measured whether a `tmux` server started from a running
+  terminal app ends the drops. This lists them:
+
+  ```sh
+  log show --last 1h --predicate 'process == "kernel" AND eventMessage CONTAINS "reason: NECP"'
+  ```
+
+- **A command had 5 s to connect.** On a host at load 34 to 56, an ssh that
+  only echoes took up to 7 s. A command of a driver is not sent again, so it
+  has 30 s (`ConnectTimeout`). `ssh-drops.log` keeps what ssh said.
 - **A clone of a good base was refused once for a missing Accessibility grant**
   (t-4wks). The cause is not known. The report of the grants comes over one
   ssh, and an empty report read as a missing grant. The loop tells the two
