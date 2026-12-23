@@ -1164,7 +1164,7 @@ of 30 to 142 on the host:
 - **A second picture on one VNC connection may never come.** After `key 9
   capture`, the next `capture` got no answer within 8 s, in 6 runs of 6.
 - **A held key repeats when the guest stalls.** `press` holds a key for the
-  120 ms between two vncdo actions. In one run hint mode took a single `g` as
+  120 ms between two `vncdo` actions. In one run hint mode took a single `g` as
   `gg` and pressed that label. `hidutil property --set` with a long
   `HIDInitialKeyRepeat` stops it at once: a `g` held for 1.5 s was one letter
   with it, and `gg` without it. `verify.sh` sets it for a profile with
@@ -1178,7 +1178,7 @@ of 30 to 142 on the host:
   letter (`kill -STOP`), perch took the letter late, the Backspace after it
   went to Calculator, and the Esc after that ended the mode, in 3 runs of 3.
   The same Backspace was lost with no `kill` when the grid narrowed for the
-  first time, while perch compiled Metal shaders for 2.5 s. The driver
+  first time, while perch compiled code for the GPU for 2.5 s. The driver
   therefore narrows hint mode and the grid once before their keys count.
 
 ### Still unproven
