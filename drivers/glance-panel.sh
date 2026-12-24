@@ -94,9 +94,11 @@ text_y() {
 }
 
 # moves <artifact-name> <from-y> — the text leaves <from-y> within 5 s; the
-# new y goes to stdout.
+# new y goes to stdout. An empty <from-y> is a dump that failed, and any y
+# would look like a move from it.
 moves() {
   local y=""
+  [ -n "$2" ] || { fail "$1: no AX dump says where the text was (see $ART/$1.err)"; return 1; }
   for _ in $(seq 5); do
     y="$(text_y "$1")"
     [ -n "$y" ] && [ "$y" != "$2" ] && { echo "$y"; return 0; }
