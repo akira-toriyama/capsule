@@ -11,15 +11,18 @@
 # life of the app, and the launches differ only in their flags:
 #   1. titled, --markdown — the window carries --title, and the text is
 #      the fixture RENDERED: its words are there and its `**` and `|`
-#      markers are not. A click in another app ends it.
+#      markers are not. A drag on the title bar moves the panel and does
+#      not dismiss it. A click in another app ends it.
 #   2. --hud, plain — a window with no title, and the text is the fixture
 #      AS IT IS, `**` included. The same file passing both ways is what
 #      shows that the flags, not the fixture, made the difference. Esc
 #      ends it, after a click in the margin gave the panel key.
 #   3. --height 120 — less than the text: the wheel scrolls it, and so
-#      does End after a click. ⌘W ends it.
-#   4. --sticky — a click in another app does NOT end it, a drag on the
-#      title bar moves it, the close button ends it.
+#      does End after a click. ⌘F opens the find bar, which takes the
+#      focus, and its Done button gives it back: Page Up scrolls with no
+#      click in between. ⌘W ends it.
+#   4. --sticky — a click in another app does NOT end it, the close button
+#      does.
 #   5. --auto-close 1 — it ends by itself.
 # Every launch also gates on:
 #   - focus-proof — Calculator is in front before the launch and still in
@@ -28,10 +31,6 @@
 #   - dismiss-proof — what ends a launch ends the PROCESS, not only the
 #     panel: a pipeline waits for glance to exit.
 # In 1 and 2 the panel is as high as its text and margins, no line hidden.
-#
-# The title bar is only pressed under --sticky: the window server also
-# reports a press there as one in another app, and without --sticky that
-# dismisses the panel (glance 2.0.1 and glance#116, measured 2026-12-23).
 
 GLANCE_PROC="/Contents/MacOS/glance"
 
@@ -108,6 +107,9 @@ moves() {
 
 key() { vm "$CLICK" key "$@"; }
 
+# The find bar's Done button.
+DONE='^ *AXButton.* title="Done"'
+
 # click_text — the first click on the panel's text, which gives it key. The
 # point is in the first line under either kind of panel.
 click_text() { click $((AT_X + 60)) $((AT_Y + 32 + MARGIN + 8)) left; }
@@ -156,6 +158,12 @@ drive() {
   fi
   fits titled || return 1
   say "titled — window title, rendered fixture, at --at, Calculator still in front"
+  vm "$CLICK" drag left "$((AT_X + 200)),$((AT_Y + 16))" "$((AT_X + 160)),$((AT_Y + 76))" >/dev/null
+  ax_wait glance titled-moved 5 "^AXWindow.* at ($((AT_X - 40)),$((AT_Y + 60)))" || {
+    fail "titled: a drag on the title bar did not move the panel by -40,60 (see $ART/titled-moved.txt)"
+    return 1
+  }
+  say "titled — follows a drag on its title bar"
   ends titled "a click on Calculator" click_calculator titled || return 1
 
   # 2. HUD, plain text.
@@ -181,20 +189,24 @@ drive() {
   key 119
   y="$(moves scrolled "$y")" || return 1
   say "scrolled — the wheel scrolls the text with Calculator in front, and End after a click does"
+  key 3 cmd
+  ax_wait glance find-bar 5 "$DONE" || { fail "scrolled: ⌘F opened no find bar (see $ART/find-bar.txt)"; return 1; }
+  read -r x y < <(ax_centre "$ART/find-bar.txt" "$DONE")
+  click "$x" "$y" left
+  ax_wait glance find-bar-gone 5 ! "$DONE" || { fail "scrolled: Done left the find bar open (see $ART/find-bar-gone.txt)"; return 1; }
+  y="$(text_y scrolled)"
+  key 116
+  y="$(moves scrolled "$y")" || return 1
+  say "scrolled — Page Up scrolls the text right after the find bar closed"
   ends scrolled "⌘W" key 13 cmd || return 1
 
-  # 4. Sticky: the close button, at the place the drag left it.
+  # 4. Sticky.
   show sticky "Capsule Alpha" --title "sticky" --sticky || return 1
   click_calculator sticky || return 1
   sleep 2
   [ "$(glance_state)" = running ] || { fail "sticky: a click on Calculator ended glance"; return 1; }
-  vm "$CLICK" drag left "$((AT_X + 200)),$((AT_Y + 16))" "$((AT_X + 160)),$((AT_Y + 76))" >/dev/null
-  ax_wait glance sticky-moved 5 "^AXWindow.* at ($((AT_X - 40)),$((AT_Y + 60)))" || {
-    fail "sticky: a drag on the title bar did not move the panel by -40,60 (see $ART/sticky-moved.txt)"
-    return 1
-  }
-  say "sticky — stays after a click on Calculator, and follows a drag on its title bar"
-  read -r x y wx wy < <(frame_of "$ART/sticky-moved.txt" 'AXButton\/AXCloseButton')
+  say "sticky — stays after a click on Calculator"
+  read -r x y wx wy < <(frame_of "$ART/sticky.txt" 'AXButton\/AXCloseButton')
   ends sticky "the close button" click $((x + wx / 2)) $((y + wy / 2)) left || return 1
 
   # 5. Auto-close. No AX here: the panel is gone before a dump would come.
