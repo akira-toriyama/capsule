@@ -1226,7 +1226,10 @@ of 30 to 142 on the host:
   `capsule-watch pixels` reads a point in each of the 16 pills of the keypad.
   With perch 7c0a5eb all 16 went from C000C0 to CB3A3A and stayed so for 1.1 s.
   With fc06c5e, which never drew the red, they went from C000C0 to black, and
-  the gate failed (2026-12-24).
+  the gate failed (2026-12-24). The key waits for the first sample, not for
+  `ready`: one recording was ready and had no sample when the miss was over, at a
+  load average of 25 on the host. In 60 more starts at a load of 20, the first
+  sample came up to 2.6 s after the start.
 
 ### A WindowServer that spins (t-tr0q, 2026-12-24)
 

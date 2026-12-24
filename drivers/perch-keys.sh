@@ -89,7 +89,8 @@ red_miss() {
     $(sed -E 's/.* ([0-9]+),([0-9]+),.*/\1 \2/' "$ART/keypad.spots" | awk '{ print $1 + 12 "," $2 + 1 }') \
     >"$ART/miss.px" 2>"$ART/miss.err" &
   pid=$!
-  poll 20 grep -q '^ready' "$ART/miss.px" || { fail "lab: 3. miss: the recording never started (see $ART/miss.err)"; return 1; }
+  # The first sample can come after `ready` by more than the miss lasts.
+  poll 30 grep -qE "( $PILL){$pills}\$" "$ART/miss.px" || { fail "lab: 3. miss: no sample shows the $pills pills (see $ART/miss.px, $ART/miss.err)"; return 1; }
   press 9
   ended overlay "$1" "3. miss" || return 1
   vm pkill -x capsule-watch || { fail "lab: 3. miss: the recording ended before the mode (see $ART/miss.px, $ART/miss.err)"; return 1; }
