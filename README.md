@@ -106,8 +106,8 @@ CAPSULE_PATCH=/path/to/break.patch make verify PROFILE=perch  # a build that is 
 | `halo` | AX geometry: the ring hugs Calculator at +48/+48; an atomic-replace save moves it off Calculator, an in-place save brings it back, one reload each |
 | `halo-ring` | the ring's own pixels and timing: it follows a drag and hugs after it, the default line and its light, the focus flash (also across a hot reload), the ring going and coming back, effect off with glow, the pets' lap, and the CPU at rest |
 | `perch` | the app's own AX reader, a DNC round trip in the log, and the running daemon's hot reload: an atomic-replace save and an in-place save, one reload each |
-| `perch-keys` | the screen after each key, and the app that was driven: hint mode narrows its pills, widens them on Backspace and presses the button of a label, with Cmd+Shift it labels again, a miss ends the mode, Esc cancels; `--grid` narrows its cells too and clicks the button under the one picked; `--search` numbers the buttons that match a query and a digit presses one. No pill is left when a mode ends, and a mode that pressed nothing leaves the screen as it was |
-| `glance` | AX labels, the panel's frame, the process: the titled panel shows the fixture rendered as Markdown and the HUD panel shows it as it is, both start at `--at` and are as high as their text; the wheel and the End key scroll; a click on Calculator, Esc, ⌘W, the close button and `--auto-close` each end the process, and `--sticky` outlives the click; Calculator keeps the front |
+| `perch-keys` | the screen after each key, and the app that was driven: hint mode narrows its pills, widens them on Backspace and presses the button of a label, with Cmd+Shift it labels again, a miss turns the pills red and ends the mode, Esc cancels; `--grid` narrows its cells too and clicks the button under the one picked; `--search` numbers the buttons that match a query and a digit presses one. No pill is left when a mode ends, and a mode that pressed nothing leaves the screen as it was |
+| `glance` | AX labels, the panel's frame, the process: the titled panel shows the fixture rendered as Markdown and the HUD panel shows it as it is, both start at `--at` and are as high as their text; a drag on the title bar moves the panel; the wheel and the End key scroll, and so does Page Up right after the find bar closes; a click on Calculator, Esc, ⌘W, the close button and `--auto-close` each end the process, and `--sticky` outlives the click; Calculator keeps the front |
 | `chord` | the daemon's query socket (`verify-tier = "daemon"`) |
 
 A profile's `verify-tier` names the gate class: `ax` (the AX dump
@@ -119,10 +119,11 @@ grant expires about once a month, and a re-bake renews it. With the grant in
 place, a bonus picture that cannot be taken fails nothing.
 The gate of `halo-ring`, `perch-keys` and `wand-displays` is pixels, and so is
 part of `wand-cast`'s. `halo-ring` samples them many times a second.
-`perch-keys` takes single pictures and finds the pills in them, and
-`wand-displays` takes one of each display. `wand` and `wand-cast` record films
-for a comparison by eye. Only those of the fire effects and of the overlay's
-default look are judged ([docs/design.md](docs/design.md) §Films of a gesture).
+`perch-keys` finds the pills in single pictures, and samples them during a miss.
+`wand-displays` takes a picture of each display. `wand` and `wand-cast` record
+films for a comparison by eye. Only those of the fire effects and of the
+overlay's default look are judged ([docs/design.md](docs/design.md) §Films of a
+gesture).
 
 **The app inherits the ssh-context Accessibility grant**, even when it
 is signed ad-hoc, so there is no per-app TCC bake and no signing
