@@ -1229,7 +1229,8 @@ app drew can then be missing on the screen.** A gate that reads the screen fails
 with nothing wrong in the app. It was seen in loops of the steps of `perch-keys`
 (t-1zcv, 2026-12-24): perch's pills were in a picture of its window alone
 (`screencapture -l`) and not on the screen. An older perch (fc06c5e) met it too.
-One spell lasted about 10 minutes and ended by itself. The cause is not known,
+One spell lasted about 10 minutes and ended by itself. Over 5 of its rounds
+WindowServer took 224 s of CPU time in about 210 s. The cause is not known,
 and about 210 more rounds of the steps in two clones did not bring it back.
 
 So the loop reads WindowServer's CPU after each FAIL, three times over 2 s, and
