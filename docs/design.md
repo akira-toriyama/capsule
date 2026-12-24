@@ -1308,6 +1308,38 @@ A `yes` in the guest, read in the place of WindowServer, gave 98.3, 94.5 and
 98.8%, and the loop said that it spins. No WindowServer that spins has met this
 check yet.
 
+### The peekaboo daemon (t-978d, 2026-12-24)
+
+**Every peekaboo command of the loop runs with `PEEKABOO_NO_REMOTE=1`. Without it,
+peekaboo 3.9.4 starts `peekaboo daemon`, which takes 1-2.6 of the clone's 4 cores
+beside the app that the gate measures.** The daemon stays until 300 s have passed
+without a command. On an idle desktop, a sample of its stacks showed it reading the
+running apps from Launch Services over and over.
+
+Fresh clones with the processes read every 2 s, at a load average of 26 to 78 on
+the host:
+
+| | a daemon in the 30-40 s after `permissions status` | a daemon in the 20 s after `backdrop` | its CPU |
+|---|---|---|---|
+| without the variable | in 0 clones of 5 | in 4 of 4, at every reading | 112-167% |
+| with it | in 0 of 1 | in 0 of 1 | - |
+
+`permissions status` is the first peekaboo command of a clone. The daemon that it
+starts without the variable exits with "Bridge socket is already owned by another
+host" (`~/.peekaboo/daemon.log` in the clone), and peekaboo does the work itself.
+The next command gets a daemon that stays. The cause of that first exit is not
+known.
+
+halo-ring, facet-shell, facet-degrade in both phases, perch-keys and wand pass with
+the variable. In all but halo-ring, whose clone was not read, the processes read
+every 2 s while the driver ran showed no daemon (156 readings).
+
+Without the daemon, peekaboo is the sender of its own mouse events, and an event
+whose sender has exited is dropped (§A synthetic event needs its sender alive).
+None was: 18 drags of a window by its title bar and 18 double-clicks on it all
+took effect, 10 of each beside six busy loops in the guest, and the guest's log
+has no `Sender is prohibited from synthesizing events` line.
+
 ### Still unproven
 
 - ~~The recipe does not pin peekaboo~~ — closed 2026-08-04 (t-qahk):
