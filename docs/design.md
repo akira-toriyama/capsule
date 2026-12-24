@@ -1330,9 +1330,10 @@ host" (`~/.peekaboo/daemon.log` in the clone), and peekaboo does the work itself
 The next command gets a daemon that stays. The cause of that first exit is not
 known.
 
-halo-ring, facet-shell, facet-degrade in both phases, perch-keys and wand pass with
-the variable. In all but halo-ring, whose clone was not read, the processes read
-every 2 s while the driver ran showed no daemon (156 readings).
+halo-ring, facet-shell, facet-degrade in both phases, perch-keys, wand, facet-edit
+and wand-cast pass with the variable. In all but halo-ring, whose clone was not
+read, the processes read every 2 s showed no daemon: 156 readings while the driver
+ran, and for the last two 116 from the first ssh on.
 
 Without the daemon, peekaboo is the sender of its own mouse events, and an event
 whose sender has exited is dropped (§A synthetic event needs its sender alive).
