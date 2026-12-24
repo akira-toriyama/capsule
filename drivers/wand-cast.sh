@@ -102,8 +102,7 @@ OVERLAY_PARTS='296,165,9,60 the trail
 
 # overlay_parts — with the button down, each part covers the white window but
 # for the letters of a name, the sides of the trail and the icon in the badge.
-# After the release the window is bare again. In four earlier films a name's box
-# was 14-19% white, the trail's 56% and the badge's 41-42%.
+# After the release the window is bare again (docs/design.md §Films of a gesture).
 overlay_parts() {
   local box what held left shares="" wrong=""
   while read -r box what; do
