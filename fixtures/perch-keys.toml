@@ -8,7 +8,8 @@
 #     need two-letter labels, so a first letter narrows.
 #   - the theme's pill and accent colours are on nothing else in the clone, and
 #     the pills are opaque.
-#   - no effect moves a pill.
+#   - no effect moves a pill, and the pills of a miss are red for 1 s, not for
+#     0.2 s (duration-scale).
 #   - 8 x 9 cells: the centre of one of them is on a digit of Calculator.
 
 [hotkey]
@@ -41,6 +42,7 @@ appear = "off"
 match = "off"
 unmatch = "off"
 narrow = "off"
+duration-scale = 5.0
 
 [grid]
 cols = 8

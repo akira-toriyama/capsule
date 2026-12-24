@@ -1221,6 +1221,12 @@ of 30 to 142 on the host:
   which posts the same way. With the key handled after the callback, as drag
   mode does (`KeyTap(answersLater: true)`), it got 6 of 6. perch#237 handles
   every key that way, so the driver asks Calculator for the digit.
+- **A miss is sampled, not pictured.** The pills are red for 0.2 s, and one
+  picture over ssh takes longer. The fixture stretches the miss to 1 s, and
+  `capsule-watch pixels` reads a point in each of the 16 pills of the keypad.
+  With perch 7c0a5eb all 16 went from C000C0 to CB3A3A and stayed so for 1.1 s.
+  With fc06c5e, which never drew the red, they went from C000C0 to black, and
+  the gate failed (2026-12-24).
 
 ### A WindowServer that spins (t-tr0q, 2026-12-24)
 
