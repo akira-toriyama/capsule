@@ -31,6 +31,9 @@ AT="$AT_X,$AT_Y"
 REGION=280,110,560,420
 # Over TextEdit too, and clear of every panel: a click there closes the tome.
 AWAY="900 640"
+# A tome in an AX dump. The overlay of a cast is an AXSystemDialog too, at
+# (0,0), and is always there.
+TOME='AXSystemDialog at \([1-9]'
 
 # tome_config <keys of [tome]> <tables> — save the fixture with those keys in
 # place of its theme, and the tables after it.
@@ -108,7 +111,7 @@ entry_runs() {
     || { fail "$1: no entry $2 to click (see $ART/$1.txt)"; return 1; }
   runs=$(count_log 'dispatch\.shell')
   click $at left
-  ax_wait Wand "$1" 5 ! AXSystemDialog || { fail "$1: the tome is open after a click on $2 (see $ART/$1.txt)"; return 1; }
+  ax_wait Wand "$1" 5 ! -E "$TOME" || { fail "$1: the tome is open after a click on $2 (see $ART/$1.txt)"; return 1; }
   if [ "$(count_log 'dispatch\.shell')" = "$((runs + 1))" ]; then
     say "$1: a click on $2 ran its action and closed the tome"
   else
@@ -160,8 +163,8 @@ ITEMS
   name=tome-delete-all
   delete_row "$name" '"Solo"' || return 1
   click $AT_X $AT_Y middle
-  if ax_wait Wand "$name" 5 ! AXSystemDialog && sleep 1 && ax_dump Wand "$name-again" \
-     && ! grep -q AXSystemDialog "$ART/$name-again.txt"; then
+  if ax_wait Wand "$name" 5 ! -E "$TOME" && sleep 1 && ax_dump Wand "$name-again" \
+     && ! grep -qE "$TOME" "$ART/$name-again.txt"; then
     say "a tome without rows closes, and does not open again"
   else
     fail "a tome without rows is still open (see $ART/$name.txt, $ART/$name-again.txt)"
