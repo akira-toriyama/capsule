@@ -9,8 +9,7 @@
 #
 # After every key the driver asks two things that hold for any drawing of the
 # overlay: which labels have a pill where theirs belongs, in the theme's
-# colour, and what the app under it did. So the gate that passes on perch's
-# AppKit canvases judges their replacement too.
+# colour, and what the app under it did.
 #   1. hint   — the hotkey labels every button of Calculator. A first letter
 #               leaves the labels that start with it, Backspace brings the
 #               others back (the same picture, pixel for pixel), and the whole
