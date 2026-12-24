@@ -478,17 +478,19 @@ resend() {
 vmput() { resend "copy $1 to the clone" scp -q "${SSH_OPTS[@]}" "$1" "admin@$IP:$2"; }
 vmget() { resend "copy $1 from the clone" scp -q "${SSH_OPTS[@]}" "admin@$IP:$1" "$2"; }
 
-pb()    { vm "$PB" "$@"; }
+# peekaboo runs in its own process, with its visual feedback off. Without
+# PEEKABOO_NO_REMOTE it starts `peekaboo daemon`, which keeps running for 300 s
+# after the last command and can take 1-2.6 of the clone's 4 cores meanwhile
+# (docs/design.md §The peekaboo daemon).
+pb()    { vm env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false "$PB" "$@"; }
 click() { vm "$CLICK" "$1" "$2" "${3:-middle}"; }
 
-# keys <peekaboo type args> — peekaboo in this process (no on-demand daemon)
-# with its visual feedback off: one process less that could take the focus.
-# A peekaboo error is the lab's, not the app's: it is said, with its output in
-# $ART/keys.err, so that the step that fails next is not read as the app's
-# failure.
+# keys <peekaboo type args> — type into the app in front. A peekaboo error is
+# the lab's, not the app's: it is said, with its output in $ART/keys.err, so
+# that the step that fails next is not read as the app's failure.
 keys() {
-  vm env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false "$PB" type "$@" \
-    >/dev/null 2>>"$ART/keys.err" || say "lab: peekaboo type $* failed (see $ART/keys.err)"
+  pb type "$@" >/dev/null 2>>"$ART/keys.err" \
+    || say "lab: peekaboo type $* failed (see $ART/keys.err)"
 }
 
 # press <key>… — one after the other on the VM's own keyboard, for a profile
