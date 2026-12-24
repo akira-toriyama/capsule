@@ -9,15 +9,14 @@
 #
 # After every key the driver asks two things that hold for any drawing of the
 # overlay: which labels have a pill where theirs belongs, in the theme's
-# colour, and what the app under it did. So the gate that passes on perch's
-# AppKit canvases judges their replacement too.
+# colour, and what the app under it did.
 #   1. hint   — the hotkey labels every button of Calculator. A first letter
 #               leaves the labels that start with it, Backspace brings the
 #               others back (the same picture, pixel for pixel), and the whole
 #               label presses its button: Calculator shows the digit.
 #   2. again  — Cmd+Shift with the label presses it and labels the app again.
-#   3. miss   — a key that no label has ends the overlay. Calculator would type
-#               that key, and does not.
+#   3. miss   — a key that no label has turns every pill red and ends the
+#               overlay. Calculator would type that key, and does not.
 #   4. cancel — the next activation works; Esc after Backspace ends it. Either
 #               key would clear Calculator's display, and does not.
 #   5. grid   — `overlay --grid`: a letter narrows the cells, Backspace widens
@@ -73,6 +72,30 @@ off_spots() {
   # shellcheck disable=SC2046
   pixels share "$ART/$1.png" "$2" $(cut -d' ' -f2 "$3") | paste -d' ' "$3" - \
     | awk -v want="$4" '$1 ~ want ? $3 < 25 : $3 > 2 { print $1 " (" $3 "%)"; bad = 1 } END { exit bad || !NR }'
+}
+
+# red_miss <n> — press a key that no label has, while `capsule-watch pixels`
+# samples every pill of the keypad. A picture of the screen would come too late:
+# the pills are red for a second. They have to be red in one and the same
+# sample. The mode then ends, for the <n>th time in all. A sample is taken above
+# the text of a pill, and the red is CB3A3A there (docs/design.md §Keys over
+# VNC).
+red_miss() {
+  local pid pills
+  pills="$(grep -c . "$ART/keypad.spots")"
+  # shellcheck disable=SC2046
+  vm "$WATCH" pixels "$(vm pgrep -x perch)" 60 \
+    $(sed -E 's/.* ([0-9]+),([0-9]+),.*/\1 \2/' "$ART/keypad.spots" | awk '{ print $1 + 12 "," $2 + 1 }') \
+    >"$ART/miss.px" 2>"$ART/miss.err" &
+  pid=$!
+  # `ready` is not enough: once, no sample had come when the miss was over.
+  poll 30 grep -qE "( $PILL){$pills}\$" "$ART/miss.px" || { fail "lab: 3. miss: no sample shows the $pills pills (see $ART/miss.px, $ART/miss.err)"; return 1; }
+  press 9
+  ended overlay "$1" "3. miss" || return 1
+  vm pkill -x capsule-watch || { fail "lab: 3. miss: the recording ended before the mode (see $ART/miss.px, $ART/miss.err)"; return 1; }
+  wait "$pid" || true
+  grep -qE "^[0-9.]+( [B-F].[0-5].[0-5].){$pills}\$" "$ART/miss.px" \
+    || fail "3. miss: the $pills pills were never all red (see $ART/miss.px, a line for each change)"
 }
 
 # same <artifact-name> <reference> — take the screen, for up to SETTLE s, until it
@@ -132,6 +155,7 @@ drive() {
 
 steps() {
   local n label_of_5 cell
+  stage_helper window-watch.swift capsule-watch || { fail "lab: no capsule-watch"; return 1; }
   screen first-capture || { fail "lab: no picture of the screen"; return 1; }
   answer_capture_alert || return 1
   # shellcheck disable=SC2086
@@ -153,9 +177,9 @@ steps() {
 
   # --- warm-up ---------------------------------------------------------------
   # The first time that pills leave a mode's overlay, the guest compiles
-  # shaders, for up to 3 s on a loaded host. The window server turns a key tap
-  # off when it gets no answer for about a second, and the next key then goes
-  # to the app and not to perch (docs/design.md §Keys over VNC).
+  # shaders, for up to 3 s on a loaded host. A perch older than 964fe8b
+  # (perch#237) loses the next key to the app meanwhile (docs/design.md §Keys
+  # over VNC).
   # So hint mode and the grid narrow once before their keys count. The second
   # Esc is for a tap that was off; Calculator is empty and ignores one.
   press shift-space
@@ -199,11 +223,10 @@ steps() {
   # --- 3. miss --------------------------------------------------------------
   press shift-space
   shown miss-before "$PILL" "$ART/keypad.spots" '' || return 1
-  press 9
-  ended overlay 5 "3. miss" || return 1
+  red_miss 5 || return 1
   same miss-ended again-ended || return 1
   display_is 55 "3. miss" || return 1
-  say "3. miss — a 9 ends the overlay and does not reach Calculator"
+  say "3. miss — a 9 turns the pills red, ends the overlay and does not reach Calculator"
 
   # --- 4. cancel ------------------------------------------------------------
   press shift-space
