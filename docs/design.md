@@ -1102,8 +1102,10 @@ clone, two turns of each, 2026-12-23).
 `wand-cast` draws a cast with the right button and checks which rule it
 fired. `wand` opens the tome in each of its looks and checks what AX lists.
 Both also film every look, so that two builds of wand can be compared by eye.
-Nothing judges the films, except that `wand-cast` counts the pixels of the fire
-burst and the fire decal around the release and checks that both leave (t-ppa0).
+`wand-cast` judges two things in its films, and nothing judges the rest. It
+counts the pixels of the fire burst and the fire decal around the release and
+checks that both leave (t-ppa0). In the film of the stroke down it checks the
+trail, the badge and the names on the cards (t-jjag, below).
 
 `film` in `verify.sh` runs a snippet in the guest while `capsule-watch film`
 records one region of the display, everything but the pointer. `capsule-click
@@ -1135,12 +1137,54 @@ chosen number of milliseconds after a mark.
 - **The first drag session of a process is slow to appear.** The dragged row
   and the drop line were on screen 0.4 s (v12.1.0) and 0.7 s (main, 823a44a)
   after the pointer had stopped in the driver's DnD sort. It holds for 2 s.
+- **The overlay is judged by how white six places are.** The window under it is
+  white. With the button down, 5-80% of each place has to be white: the letters
+  of a name, the sides of the trail, the icon in the badge. A bare place is 100%
+  white, and a card without its name 0%. Where the badge is missing, the trail
+  that starts under it leaves 96%. The names stand for the cards, because a
+  card's blur alone fills as many pixels as the whole card. 1.5 s after the
+  release each place has to be 100% white.
+
+  | wand | trail | badge | the four names |
+  |---|---|---|---|
+  | main (1d4b4a8) | 56% | 42% | 14, 17, 18, 19% |
+  | 9e42476, trail and names hidden | 100% | 42% | 0% each |
+  | 9e42476, cards and badge hidden | 56% | 96% | 100% each |
+
+- **TextEdit can be on screen before it answers AX.** In one run wand's question
+  about the window under the first stroke failed (`copyElementAtPosition failed
+  … err=-25204`), and the rule did not fire (t-zcdp, 2026-12-24). A TextEdit
+  stopped with SIGSTOP during that stroke gives the same line and the same miss.
+  The driver draws the first stroke again for this line in wand's log and for
+  nothing else, three strokes at most.
 - **Two clones can run at once.** `wand` and `wand-cast` are two profiles, so
   each has its own build directory, clone and artifacts.
 
 To take the baseline again, verify each profile with `CAPSULE_REF=v12.1.0` and
 a `CAPSULE_NAME`. That tag is the last release that draws all of
 these surfaces with AppKit.
+
+### A second display (wand-displays, t-jjag, 2026-12-24)
+
+`wand-displays` draws a cast on each of two displays and checks that the overlay
+is on the display of the stroke and not on the other.
+`helpers/virtual-display.m` runs in the guest and holds the second display,
+1280x800 at 1x. The driver puts it at the right of the main one, then at its
+left, then above it, while wand runs. In each of the six casts, wand 9e42476
+changed 22620 px on the display of the stroke and none on the other. In the three
+casts on the second display, wand 8d463aa changed none there.
+The gate compares the region of the cast only, since the menu bar changes by
+itself. With wand 1d4b4a8 nothing else changed on the other display.
+
+- **macOS draws a window on one display only**, also a window that spans both.
+  wand 8d463aa had one window. Started with the second display there, it had the
+  window over both, and a cast on the main display showed nothing (t-zcdp).
+- **`screencapture -x <a.png> <b.png>` takes one picture per display**, the main
+  one first.
+- **peekaboo cannot place a window at a negative coordinate.** It reads `-1220`
+  after `--x` as another option, and does not know the form `--x=-1220`. The
+  driver drags the window there by its title bar. The window can stop some tens
+  of points short of the cursor, so its place is checked to within 200 pt.
 
 ### The display: 1024x768 px at 1x (t-spxj, 2026-12-22)
 

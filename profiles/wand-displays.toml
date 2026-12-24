@@ -1,0 +1,36 @@
+# capsule profile: wand-displays — a cast on each of two displays. macOS draws a
+# window on one display only, so wand needs a window per display. The gate is the
+# pixels of the overlay on the display of the cast, and none on the other
+# (drivers/wand-displays.sh). The parts of the overlay are `wand-cast`'s.
+#
+# Style: taplo's default (one space around `=`, comments on their own
+# line). The fleet's taplo CI enforces it.
+
+name = "wand-displays"
+
+# The loop builds a DETACHED worktree of this repo at `branch` (under
+# ~/.tart/capsule-work/wand-displays), never touching the live checkout.
+worktree = "/Volumes/workspace/github.com/akira-toriyama/wand"
+branch = "origin/main"
+
+# main pins released tags only (Package.resolved).
+patched-deps = []
+
+# Host build: package.sh, signed ad-hoc, as in profiles/wand.toml.
+build = "CODESIGN_ID=- ./package.sh"
+app = "Wand.app"
+
+# The default look.
+fixture = "fixtures/wand-cast.toml"
+fixture-dest = ".config/wand/config.toml"
+
+# WAND_DEBUG mirrors wand's log to stderr -> /tmp/capsule-app.log.
+launch-env = ["WAND_DEBUG=1"]
+
+# The pictures need the Screen Recording grant: without it the run fails.
+verify-tier = "screenshot"
+
+# Pillow on the host, for the pixels of the overlay.
+reads-pictures = true
+
+driver = "drivers/wand-displays.sh"

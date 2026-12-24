@@ -93,7 +93,8 @@ CAPSULE_PATCH=/path/to/break.patch make verify PROFILE=perch  # a build that is 
 | profile | gate |
 |---|---|
 | `wand` | AX labels: the tome panel lists the fixture rows; a row's context menu deletes that row only; the child panels that the list and both toolbars open, and `wand tome --open`, list their entries; a DnD sort moves the row. Films every look of the tome |
-| `wand-cast` | the rule that each right-button drag fires, on the window under its start; a shape without a rule fires none; the fire burst and the fire decal are drawn at its end and leave. Films the trail, the cards and the fire effects |
+| `wand-cast` | the rule that each right-button drag fires, on the window under its start; a shape without a rule fires none; the trail, the badge and the names on the cards are on the screen with the button down and gone after it; the fire burst and the fire decal are drawn at its end and leave. Films the trail, the cards and the fire effects |
+| `wand-displays` | a cast on each of two displays, with the second one at the right of the main one, at its left and above it: the overlay is on the display of the stroke, and no pixel changes at the same place on the other |
 | `facet` | AX labels: the tree sidebar lists the fixture workspaces |
 | `facet-grid` | AX labels: the grid overlay lists the fixture workspaces as `index (label)` cells |
 | `facet-rail` | AX labels: the rail strip lists the fixture workspaces as `index (label)` cells |
@@ -116,11 +117,13 @@ Every `screenshot` profile, which is all of them but `chord`, fails before
 it drives anything when the clone lacks the Screen Recording grant. The
 grant expires about once a month, and a re-bake renews it. With the grant in
 place, a bonus picture that cannot be taken fails nothing.
-The gate of `halo-ring` and `perch-keys` is pixels, and so is part of
-`wand-cast`'s. `halo-ring` samples them many times a second. `perch-keys` finds
-the pills in single pictures, and samples them during a miss. `wand` and
-`wand-cast` record films for a comparison by eye, and only those of the fire
-effects are judged ([docs/design.md](docs/design.md) §Films of a gesture).
+The gate of `halo-ring`, `perch-keys` and `wand-displays` is pixels, and so is
+part of `wand-cast`'s. `halo-ring` samples them many times a second.
+`perch-keys` finds the pills in single pictures, and samples them during a miss.
+`wand-displays` takes a picture of each display. `wand` and `wand-cast` record
+films for a comparison by eye. Only those of the fire effects and of the
+overlay's default look are judged ([docs/design.md](docs/design.md) §Films of a
+gesture).
 
 **The app inherits the ssh-context Accessibility grant**, even when it
 is signed ad-hoc, so there is no per-app TCC bake and no signing
@@ -141,6 +144,7 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 | `helpers/click.swift` | a click or a drag with any mouse button, a turn of the wheel, or a key with or without Command, via CGEvent, waiting until the window server takes each event — peekaboo has no middle button and drags with the left one only; `verify.sh` compiles it each run and ships it over the share |
 | `helpers/ax-dump.swift` | raw AX-tree walker — peekaboo's inspect-ui is blind to SwiftUI subtrees |
 | `helpers/window-watch.swift` | samples one app's own pixels up to 60 times a second, follows a window and its overlay through a drag, and films a region of the screen around marked moments; the profiles that use it compile it each run |
+| `helpers/virtual-display.m` | holds a second display at a chosen place in the guest, since `tart` gives a VM one display; `wand-displays` compiles it each run. Never run it on the host: it rearranges the displays there |
 | `helpers/pixels.py` | runs on the host: how much of a rectangle of a picture has a colour, and what differs between two pictures |
 | `profiles/` | per-app manifests: what to build, what the guest needs, which driver |
 | `drivers/` | per-app drive+assert scripts; each defines `drive()` |
@@ -151,8 +155,8 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 
 Host: `tart` 2.30+ on an Apple-silicon Mac (macOS 15+), `peekaboo`
 (screenshots + permission checks), `yq` + `jq` (profiles and JSON are
-parsed host-side so the guest stays toolchain-free), `swiftc` (Xcode or the
-Command Line Tools; the helpers that ride the share are compiled each run).
+parsed host-side so the guest stays toolchain-free), `swiftc` and `clang` (Xcode or
+the Command Line Tools; the helpers that ride the share are compiled each run).
 Baking additionally needs `packer`. Baking and the profiles with `vnc = true`,
 whose keys go over VNC, or `reads-pictures = true`, whose pictures are read on
 the host, need `vncdotool` + `pillow` in a venv at
