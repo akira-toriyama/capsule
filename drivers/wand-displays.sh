@@ -52,7 +52,7 @@ cast_on() {
         wait; sleep 1.5
         /usr/sbin/screencapture -x /tmp/$name-left-main.png /tmp/$name-left-second.png"
   recognised D
-  shots "$name-held" && shots "$name-left" || return 1
+  shots "$name-held" && shots "$name-left" || { fail "lab: the pictures of $name did not reach the host"; return 1; }
   [ "$2" = main ] && other=second || other=main
   shown="$(pixels changed "$ART/$name-held-$2.png" "$ART/$name-left-$2.png" "$REGION")" \
     && other="$(pixels changed "$ART/$name-held-$other.png" "$ART/$name-left-$other.png" "$REGION")" \
@@ -78,5 +78,5 @@ drive() {
     cast_on "$side" main 0 0
   done
   app_log >"$ART/app.log"
-  vm cat /tmp/wand-fired >"$ART/fired.txt"
+  vm cat /tmp/wand-fired >"$ART/fired.txt" 2>/dev/null || true
 }

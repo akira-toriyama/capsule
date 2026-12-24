@@ -1173,6 +1173,8 @@ is on the display of the stroke and not on the other.
 left, then above it, while wand runs. In each of the six casts, wand 9e42476
 changed 22620 px on the display of the stroke and none on the other. In the three
 casts on the second display, wand 8d463aa changed none there.
+The gate compares the region of the cast only, since the menu bar changes by
+itself. With wand 1d4b4a8 nothing else changed on the other display.
 
 - **macOS draws a window on one display only**, also a window that spans both.
   wand 8d463aa had one window. Started with the second display there, it had the
