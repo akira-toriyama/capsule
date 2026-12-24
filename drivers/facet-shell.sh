@@ -21,13 +21,16 @@
 #      right-click opens the desktop menu, whose Search opens the field
 #                                                   — the panel's mouse monitor
 #   4. dragging a tiled TextEdit window shows the prediction overlay over the
-#      tiles, and it goes away on release           — OverlayShell (DnD veil)
+#      tiles, and it goes away on release           — OverlayShell (DnD veil);
+#      the drag ends with the pointer over the tree, for step 6
 #   5. a row click on a passive tree wakes it (facet's R12), the second
 #      focuses its window, between two windows of one app
 #                                                   — the panel never holds key
 #                                                     or main while focusing
 #   6. a pointer move over a row reaches the tree, after step 3 opened and
-#      closed the search field                      — SwiftUI's hover tracking;
+#      closed the search field and step 4 dropped a window with the pointer
+#      over the tree                                — SwiftUI's hover tracking,
+#                                                     facet's PanelPointerReentry;
 #      the keyboard cursor on a window row of the inactive workspace shows
 #      the preview overlay beside the panel         — OverlayShell (preview)
 #   7. every facet window on screen is listed in windows-*.txt (a 500x500
@@ -305,8 +308,24 @@ drive() {
   ax_dump TextEdit te-tiles || { fail "AX dump of TextEdit failed"; return 1; }
   read -r rx ry rw rh <<<"$(te_window "$ART/te-tiles.txt" red-1)"
   read -r bx by bw bh <<<"$(te_window "$ART/te-tiles.txt" blue-1)"
-  local fx=$((rx + rw / 2)) fy=$((ry + 12)) tx=$((bx + bw / 2)) ty=$((by + bh / 2))
+  # The right-hand tile, by its title bar, onto the centre of the left-hand
+  # one. That point lies under the tree panel, so the drag ends with the
+  # pointer over the tree: the drop that ended the tree's hover (step 6,
+  # docs/design.md). Which of the two windows is on the right differs from
+  # run to run; dragging red-1 onto blue-1 wherever they were ended under the
+  # tree in about one run of two.
+  local fx fy tx ty
+  if [ "$rx" -ge "$bx" ]; then
+    fx=$((rx + rw / 2)) fy=$((ry + 12)) tx=$((bx + bw / 2)) ty=$((by + bh / 2))
+  else
+    fx=$((bx + bw / 2)) fy=$((by + 12)) tx=$((rx + rw / 2)) ty=$((ry + rh / 2))
+  fi
   echo "red-1=($rx,$ry ${rw}x${rh}) blue-1=($bx,$by ${bw}x${bh}) drag ($fx,$fy) -> ($tx,$ty)" >"$ART/dnd-aim.txt"
+  if [ "$tx" -gt "$px" ] && [ "$tx" -lt $((px + pw)) ] && [ "$ty" -gt "$py" ] && [ "$ty" -lt $((py + ph)) ]; then
+    say "4. the drag ends at ($tx,$ty), under the tree panel"
+  else
+    fail "4. the drag ends at ($tx,$ty), off the tree panel at ($px,$py) ${pw}x${ph}: step 6 will not see a drop over the tree"
+  fi
   local commits i n f wide
   commits=$(app_log | grep -c 'rwdrag commit' || true)
   # Sample facet's windows from inside the guest until facet logs the
@@ -417,8 +436,14 @@ SAMPLER
   # preview of the first click only races the alert.
   #
   # The preview follows the hovered row, else the keyboard cursor. The hover is
-  # asserted on facet's `tree hover` line: opening the search field in step 3
-  # once ended it for the rest of the run (docs/design.md). The preview's
+  # asserted on facet's `tree hover` line. Two things ended it for the rest of
+  # the run, each until a facet fix: opening the search field in step 3, and
+  # dropping a window with the pointer over the tree in step 4
+  # (docs/design.md). The pointer has not left the tree since that drop (step
+  # 5 clicks rows), and leaving it would bring a lost hover back, so the moves
+  # here stay inside the row. There are up to three of them: a single
+  # synthetic move inside a panel of an inactive app can go to the active app
+  # with nothing wrong (docs/design.md). The preview's
   # asserted source is the cursor: a click on green-1's row of the passive tree
   # wakes it and parks the cursor there (R12, see step 5), and the cursor on a
   # window of the inactive workspace previews it.
@@ -428,13 +453,17 @@ SAMPLER
   if [ -z "$gy" ]; then
     fail "6. no green-1 row in the tree (is it on Beta? see $ART/rows.txt, $ART/app.log)"
   else
-    local hovers
+    local hovers nudge moves=0
     hovers=$(app_log | grep -c 'tree hover' || true)
-    lclick "$gx" "$gy" move
-    if poll 5 hovered_since "$hovers"; then
-      say "6. after the search of step 3, a pointer move over green-1 still reached the tree's hover"
+    for nudge in 0 4 -4; do
+      lclick $((gx + nudge)) "$gy" move
+      moves=$((moves + 1))
+      poll 3 hovered_since "$hovers" && break
+    done
+    if hovered_since "$hovers"; then
+      say "6. after step 3's search and step 4's drop over the tree, a pointer move over green-1 reached the tree's hover (move $moves of 3)"
     else
-      fail "6. the pointer move over green-1 logged no 'tree hover' after step 3 opened and closed the search field"
+      fail "6. three pointer moves over green-1 logged no 'tree hover', after step 3 opened and closed the search field and step 4 dropped a window with the pointer over the tree"
     fi
     lclick "$gx" "$gy" left
     answer_capture_alert || { failed_log; return 1; }

@@ -766,6 +766,39 @@ added five:
   t-97k7 (facet#540), which draws the panel in one hosting view, every move logged
   it (one clone). The driver opens the menu's Search in step 3, so its pointer
   move in step 6 is the case that failed.
+- **A window dropped with the pointer over the tree ended the tree's hover
+  too, so step 4 always drops there.** While the window server moves a
+  window by its title bar, the windows the pointer passes over get no
+  `mouseEntered`. A drag that ends over the tree panel leaves AppKit without
+  one, and every later move over the panel goes to the active app until the
+  pointer leaves the panel and comes back. Measured 2026-12-24 (projects
+  t-190p) with a bare `NSPanel` + `NSHostingView` and SwiftUI `.onHover`
+  rows, no facet and no sill: the hover was gone after 23 of 23 such drops,
+  and there after a drag that began in a window's content (5 of 5), after a
+  drop off the panel (4 of 4) and when the panel was shown under a resting
+  pointer (3 of 3). In facet, drops under the tree followed by two moves
+  onto rows: `main` 7c8febf logged `tree hover` for 0 of 10 moves (5 drops),
+  the published v9.0.1 for 0 of 6 (3 drops), and facet#548 for 10 of 10 (5
+  drops). facet#548 covers the pointer with a small clear window for 50 ms
+  at the end of another app's drag, which makes the window server send the
+  missing event. Step 4 used to drag red-1 onto blue-1 wherever they were:
+  the drop ended under the tree only when red-1 was the right-hand tile, and
+  step 6 failed in those runs. It now drags the right-hand tile onto the
+  left-hand one, whose centre the tree covers.
+- **A single synthetic move inside a panel of an inactive app can go to the
+  active app, so step 6 moves up to three times inside the row.** In the
+  bare app above, with nothing wrong and the pointer already in the panel,
+  single capsule-click moves from one row to another reached the app only
+  through its global monitor, as another app's: 12 of 56 in one clone, 12
+  of 29 in a second, 2 of 38 in a third. facet's tree took 40 of 40 such
+  moves in two clones, and lost one in an earlier t-190p run: step 6's move
+  from red-1's row to green-1's, after a drop off the tree, came as another
+  app's while AppKit had the pointer inside the panel. The move that enters
+  the panel always brings the hover, with its `mouseEntered`. Why a move
+  goes astray is not known. Step 6's moves stay inside the row because a pointer
+  that leaves the tree and comes back restores a lost hover, which would
+  hide the case of the bullet above: there, all 8 of 8 moves inside the
+  panel were lost in each of 8 drops.
 - **peekaboo's drag ends before the app has handled it.** facet logged the
   release and its `rwdrag commit` seconds after the peekaboo process exited,
   and the prediction veil was up for only 2-3 s, less than one host-side
