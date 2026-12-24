@@ -337,7 +337,7 @@ The **driver runs on the host** and reaches into the guest through
 `vm` / `pb` / `click` / `keys` / `ax_dump` / `snap`, and through the
 composed helpers that drivers share: `launch_and_wait`, `summon_until`,
 `open_calculator`, `poll`, `ax_wait`, `ax_frame` / `ax_centre`,
-`assert_labels`, `snap_bonus`, `film`. Each is in `verify.sh` because copies
+`assert_labels`, `snap_bonus`, `film`, `cpu_of`. Each is in `verify.sh` because copies
 in the drivers drift apart: until 2026-12-23 wand's and glance's parser of an
 AX frame skipped an element left of the screen, and facet's did not. That keeps the guest
 toolchain-free (JSON is parsed here) and keeps a driver readable as a
@@ -1221,6 +1221,38 @@ of 30 to 142 on the host:
   which posts the same way. With the key handled after the callback, as drag
   mode does (`KeyTap(answersLater: true)`), it got 6 of 6. perch#237 handles
   every key that way, so the driver asks Calculator for the digit.
+
+### A WindowServer that spins (t-tr0q, 2026-12-24)
+
+**A clone's WindowServer can take a whole core for minutes, and a window that the
+app drew can then be missing on the screen.** A gate that reads the screen fails
+with nothing wrong in the app. It was seen in loops of the steps of `perch-keys`
+(t-1zcv, 2026-12-24): perch's pills were in a picture of its window alone
+(`screencapture -l`) and not on the screen. An older perch (fc06c5e) met it too.
+One spell lasted about 10 minutes and ended by itself. The cause is not known,
+and about 210 more rounds of the steps in two clones did not bring it back.
+
+So the loop reads WindowServer's CPU after each FAIL, three times over 2 s, and
+says whether it spins: none of the three is under 80% of a core. The FAIL stays
+a FAIL. `window-server.log` keeps the readings, and the verdict says how often it
+was spinning.
+
+One reading does not tell: a healthy clone reached 101% too. Healthy clones, one
+reading every 2 s from the first ssh to the end of the gate, without the first
+five, at a load average of 13 to 47 on the host:
+
+| profile | readings | highest | highest that three in a row all reached |
+|---|---|---|---|
+| wand | 134 | 99% | 53% |
+| halo-ring | 155 | 101% | 48% |
+| facet-shell | 107 | 69% | 50% |
+| perch-keys | 122 | 88% | 36% |
+| wand-cast | 66 | 48% | 30% |
+| sill-prism | 7 | 23% | 13% |
+
+A `yes` in the guest, read in the place of WindowServer, gave 98.3, 94.5 and
+98.8%, and the loop said that it spins. No WindowServer that spins has met this
+check yet.
 
 ### Still unproven
 
