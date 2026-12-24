@@ -1139,21 +1139,24 @@ chosen number of milliseconds after a mark.
   after the pointer had stopped in the driver's DnD sort. It holds for 2 s.
 - **The overlay is judged by how white six places are.** The window under it is
   white. With the button down, 5-80% of each place has to be white: the letters
-  of a name, the sides of the trail, the icon in the badge. A place where
-  nothing is drawn is 100% white, and one with a card and no name on it 0%. The
-  names stand for the cards, because a card's blur alone fills as many pixels
-  as the whole card. 1.5 s after the release each place has to be 100% white.
+  of a name, the sides of the trail, the icon in the badge. A bare place is 100%
+  white, and a card without its name 0%. Where the badge is missing, the trail
+  that starts under it leaves 96%. The names stand for the cards, because a
+  card's blur alone fills as many pixels as the whole card. 1.5 s after the
+  release each place has to be 100% white.
 
   | wand | trail | badge | the four names |
   |---|---|---|---|
   | main (1d4b4a8) | 56% | 42% | 14, 17, 18, 19% |
   | 9e42476, trail and names hidden | 100% | 42% | 0% each |
+  | 9e42476, cards and badge hidden | 56% | 96% | 100% each |
 
 - **TextEdit can be on screen before it answers AX.** In one run wand's question
   about the window under the first stroke failed (`copyElementAtPosition failed
-  … err=-25204`), and the rule did not fire (t-zcdp, 2026-12-24). The driver
-  draws that first stroke again, up to three times, and only for this line in
-  wand's log.
+  … err=-25204`), and the rule did not fire (t-zcdp, 2026-12-24). A TextEdit
+  stopped with SIGSTOP during that stroke gives the same line and the same miss.
+  The driver draws the first stroke again for this line in wand's log and for
+  nothing else, three strokes at most.
 - **Two clones can run at once.** `wand` and `wand-cast` are two profiles, so
   each has its own build directory, clone and artifacts.
 
