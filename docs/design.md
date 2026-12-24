@@ -337,7 +337,7 @@ The **driver runs on the host** and reaches into the guest through
 `vm` / `pb` / `click` / `keys` / `ax_dump` / `snap`, and through the
 composed helpers that drivers share: `launch_and_wait`, `summon_until`,
 `open_calculator`, `poll`, `ax_wait`, `ax_frame` / `ax_centre`,
-`assert_labels`, `snap_bonus`, `film`. Each is in `verify.sh` because copies
+`assert_labels`, `snap_bonus`, `film`, `cpu_of`. Each is in `verify.sh` because copies
 in the drivers drift apart: until 2026-12-23 wand's and glance's parser of an
 AX frame skipped an element left of the screen, and facet's did not. That keeps the guest
 toolchain-free (JSON is parsed here) and keeps a driver readable as a
@@ -1102,8 +1102,10 @@ clone, two turns of each, 2026-12-23).
 `wand-cast` draws a cast with the right button and checks which rule it
 fired. `wand` opens the tome in each of its looks and checks what AX lists.
 Both also film every look, so that two builds of wand can be compared by eye.
-Nothing judges the films, except that `wand-cast` counts the pixels of the fire
-burst and the fire decal around the release and checks that both leave (t-ppa0).
+`wand-cast` judges two things in its films, and nothing judges the rest. It
+counts the pixels of the fire burst and the fire decal around the release and
+checks that both leave (t-ppa0). In the film of the stroke down it checks the
+trail, the badge and the names on the cards (t-jjag, below).
 
 `film` in `verify.sh` runs a snippet in the guest while `capsule-watch film`
 records one region of the display, everything but the pointer. `capsule-click
@@ -1135,12 +1137,54 @@ chosen number of milliseconds after a mark.
 - **The first drag session of a process is slow to appear.** The dragged row
   and the drop line were on screen 0.4 s (v12.1.0) and 0.7 s (main, 823a44a)
   after the pointer had stopped in the driver's DnD sort. It holds for 2 s.
+- **The overlay is judged by how white six places are.** The window under it is
+  white. With the button down, 5-80% of each place has to be white: the letters
+  of a name, the sides of the trail, the icon in the badge. A bare place is 100%
+  white, and a card without its name 0%. Where the badge is missing, the trail
+  that starts under it leaves 96%. The names stand for the cards, because a
+  card's blur alone fills as many pixels as the whole card. 1.5 s after the
+  release each place has to be 100% white.
+
+  | wand | trail | badge | the four names |
+  |---|---|---|---|
+  | main (1d4b4a8) | 56% | 42% | 14, 17, 18, 19% |
+  | 9e42476, trail and names hidden | 100% | 42% | 0% each |
+  | 9e42476, cards and badge hidden | 56% | 96% | 100% each |
+
+- **TextEdit can be on screen before it answers AX.** In one run wand's question
+  about the window under the first stroke failed (`copyElementAtPosition failed
+  … err=-25204`), and the rule did not fire (t-zcdp, 2026-12-24). A TextEdit
+  stopped with SIGSTOP during that stroke gives the same line and the same miss.
+  The driver draws the first stroke again for this line in wand's log and for
+  nothing else, three strokes at most.
 - **Two clones can run at once.** `wand` and `wand-cast` are two profiles, so
   each has its own build directory, clone and artifacts.
 
 To take the baseline again, verify each profile with `CAPSULE_REF=v12.1.0` and
 a `CAPSULE_NAME`. That tag is the last release that draws all of
 these surfaces with AppKit.
+
+### A second display (wand-displays, t-jjag, 2026-12-24)
+
+`wand-displays` draws a cast on each of two displays and checks that the overlay
+is on the display of the stroke and not on the other.
+`helpers/virtual-display.m` runs in the guest and holds the second display,
+1280x800 at 1x. The driver puts it at the right of the main one, then at its
+left, then above it, while wand runs. In each of the six casts, wand 9e42476
+changed 22620 px on the display of the stroke and none on the other. In the three
+casts on the second display, wand 8d463aa changed none there.
+The gate compares the region of the cast only, since the menu bar changes by
+itself. With wand 1d4b4a8 nothing else changed on the other display.
+
+- **macOS draws a window on one display only**, also a window that spans both.
+  wand 8d463aa had one window. Started with the second display there, it had the
+  window over both, and a cast on the main display showed nothing (t-zcdp).
+- **`screencapture -x <a.png> <b.png>` takes one picture per display**, the main
+  one first.
+- **peekaboo cannot place a window at a negative coordinate.** It reads `-1220`
+  after `--x` as another option, and does not know the form `--x=-1220`. The
+  driver drags the window there by its title bar. The window can stop some tens
+  of points short of the cursor, so its place is checked to within 200 pt.
 
 ### The display: 1024x768 px at 1x (t-spxj, 2026-12-22)
 
@@ -1221,6 +1265,81 @@ of 30 to 142 on the host:
   which posts the same way. With the key handled after the callback, as drag
   mode does (`KeyTap(answersLater: true)`), it got 6 of 6. perch#237 handles
   every key that way, so the driver asks Calculator for the digit.
+- **A miss is sampled, not pictured.** The pills are red for 0.2 s, and one
+  picture over ssh takes longer. The fixture stretches the miss to 1 s, and
+  `capsule-watch pixels` reads a point in each of the 16 pills of the keypad.
+  With perch 7c0a5eb all 16 went from C000C0 to CB3A3A and stayed so for 1.1 s.
+  With fc06c5e, which never drew the red, they went from C000C0 to black, and
+  the gate failed (2026-12-24). The key waits for the first sample, not for
+  `ready`: one recording was ready and had no sample when the miss was over, at a
+  load average of 25 on the host. In 60 more starts at a load of 20, the first
+  sample came up to 2.6 s after the start.
+
+### A WindowServer that spins (t-tr0q, 2026-12-24)
+
+**A clone's WindowServer can take a whole core for minutes, and a window that the
+app drew can then be missing on the screen.** A gate that reads the screen fails
+with nothing wrong in the app. It was seen in loops of the steps of `perch-keys`
+(t-1zcv, 2026-12-24): perch's pills were in a picture of its window alone
+(`screencapture -l`) and not on the screen. An older perch (fc06c5e) met it too.
+One spell lasted about 10 minutes and ended by itself. Over 5 of its rounds
+WindowServer took 224 s of CPU time in about 210 s. The cause is not known,
+and about 210 more rounds of the steps in two clones did not bring it back.
+
+So the loop reads WindowServer's CPU after each FAIL, three times over 2 s, and
+says whether it spins: none of the three is under 80% of a core. The FAIL stays
+a FAIL. `window-server.log` keeps the readings, and the verdict says how often it
+was spinning.
+
+One reading does not tell: a healthy clone reached 101% too. Healthy clones, one
+reading every 2 s from the first ssh to the end of the gate, without the first
+five, at a load average of 13 to 47 on the host:
+
+| profile | readings | highest | highest that three in a row all reached |
+|---|---|---|---|
+| wand | 134 | 99% | 53% |
+| halo-ring | 155 | 101% | 48% |
+| facet-shell | 107 | 69% | 50% |
+| perch-keys | 122 | 88% | 36% |
+| wand-cast | 66 | 48% | 30% |
+| sill-prism | 7 | 23% | 13% |
+
+A `yes` in the guest, read in the place of WindowServer, gave 98.3, 94.5 and
+98.8%, and the loop said that it spins. No WindowServer that spins has met this
+check yet.
+
+### The peekaboo daemon (t-978d, 2026-12-24)
+
+**Every peekaboo command of the loop runs with `PEEKABOO_NO_REMOTE=1`. Without it,
+peekaboo 3.9.4 starts `peekaboo daemon`, which takes 1-2.6 of the clone's 4 cores
+beside the app that the gate measures.** The daemon stays until 300 s have passed
+without a command. On an idle desktop, a sample of its stacks showed it reading the
+running apps from Launch Services over and over.
+
+Fresh clones with the processes read every 2 s, at a load average of 26 to 78 on
+the host:
+
+| | a daemon in the 30-40 s after `permissions status` | a daemon in the 20 s after `backdrop` | its CPU |
+|---|---|---|---|
+| without the variable | in 0 clones of 5 | in 4 of 4, at every reading | 112-167% |
+| with it | in 0 of 1 | in 0 of 1 | - |
+
+`permissions status` is the first peekaboo command of a clone. The daemon that it
+starts without the variable exits with "Bridge socket is already owned by another
+host" (`~/.peekaboo/daemon.log` in the clone), and peekaboo does the work itself.
+The next command gets a daemon that stays. The cause of that first exit is not
+known.
+
+halo-ring, facet-shell, facet-degrade in both phases, perch-keys, wand, facet-edit
+and wand-cast pass with the variable. In all but halo-ring, whose clone was not
+read, the processes read every 2 s showed no daemon: 156 readings while the driver
+ran, and for the last two 116 from the first ssh on.
+
+Without the daemon, peekaboo is the sender of its own mouse events, and an event
+whose sender has exited is dropped (§A synthetic event needs its sender alive).
+None was: 18 drags of a window by its title bar and 18 double-clicks on it all
+took effect, 10 of each beside six busy loops in the guest, and the guest's log
+has no `Sender is prohibited from synthesizing events` line.
 
 ### Still unproven
 

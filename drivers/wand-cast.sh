@@ -7,14 +7,15 @@
 # reaches the guest through verify.sh's helpers.
 #
 # The gate: each right-button drag fires the rule of its shape, on the window
-# under its start, and a shape without a rule fires none. The fire burst and
-# the fire decal are drawn where the button came up, and leave.
+# under its start, and a shape without a rule fires none. While the button is
+# down the trail, the badge and the cards are there, and after it they are not.
+# The fire burst and the fire decal are drawn where the button came up, and
+# leave.
 #
 # The films are the other half: one stroke per look, taken at the same places
 # with the same configs on every run, so that two builds of wand can be
-# compared picture by picture. Nothing judges those of the overlay. It is
-# custom-drawn in one window over the whole screen, so AX has nothing to say
-# about it.
+# compared picture by picture. Of the overlay's looks only the default one is
+# judged, on the stroke down.
 #
 # What stays the same between two runs, besides the fixture: the display
 # (1024x768 points; its scale is in every .film file), the white TextEdit window
@@ -48,6 +49,27 @@ recognised() {
   [ "$1" = - ] || EXPECTED+="$1 com.apple.TextEdit"$'\n'
 }
 
+# first_stroke — the first stroke of a process takes over half a second to draw
+# its cards, and until then the trail stands still. So nobody films it. TextEdit,
+# just launched, may not answer wand's AX question about the window under it
+# either (err=-25204), and wand then fired nothing (t-zcdp). Such a stroke is
+# drawn again and does not count.
+first_stroke() {
+  local take unanswered=0 before
+  for take in 1 2 3; do
+    before=$unanswered
+    vm "$CLICK" drag right $DOWN hold=1.5 >/dev/null || { fail "capsule-click drag failed"; return 1; }
+    recognised D
+    unanswered="$(count_log 'copyElementAtPosition failed')"
+    [ "$unanswered" -gt "$before" ] || return 0
+    say "lab: TextEdit did not answer AX during stroke $take"
+    # The rule may still be running.
+    vmsh 'sleep 1; : >/tmp/wand-fired'
+    EXPECTED=""
+  done
+  fail "lab: TextEdit answered AX in none of the first three strokes (see $ART/app.log)"
+}
+
 # look <name> <tables> <stroke> <pattern|-> <hold-seconds> <mark>+<ms>… — save
 # the fixture plus <tables>, draw the stroke and film it.
 #
@@ -67,6 +89,35 @@ look() {
     say "$name: take $take stood still"
   done
   fail "$name: no usable take out of three (see $ART/$name.film, $ART/app.log)"
+}
+
+# The parts of the overlay in the film of cast-down, `<x,y,w,h> <what>`. A card
+# is judged by the names on it: its blur alone looks like a card without them.
+OVERLAY_PARTS='296,165,9,60 the trail
+270,100,60,60 the badge
+380,166,68,16 "Minimize" on the firing card
+387,212,74,14 "Close tab" on the right card
+364,235,98,14 "Close window" on the right card
+182,224,82,14 "Reopen tab" on the left card'
+
+# overlay_parts — with the button down, each part covers the white window but
+# for the letters of a name, the sides of the trail and the icon in the badge.
+# After the release the window is bare again (docs/design.md §Films of a gesture).
+overlay_parts() {
+  local box what held left shares="" wrong=""
+  while read -r box what; do
+    held="$(pixels share "$ART/cast-down-hold600.png" FFFFFF "$box")" \
+      && left="$(pixels share "$ART/cast-down-up1500.png" FFFFFF "$box")" \
+      || { wrong="its pictures cannot be read, "; break; }
+    shares+="$held "
+    [ "$held" -ge 5 ] && [ "$held" -le 80 ] || wrong+="$what is not there with the button down ($held% white), "
+    [ "$left" = 100 ] || wrong+="$what has not left ($left% white), "
+  done <<<"$OVERLAY_PARTS"
+  if [ -z "$wrong" ]; then
+    say "the trail, the badge and the names on the cards were there with the button down (${shares% }% white), and left"
+  else
+    fail "the overlay of a stroke down: ${wrong%, } (5-80% with the button down, 100% after it; see $ART/cast-down-*.png)"
+  fi
 }
 
 # changed_at_end <picture> <picture> — how many of the 100x100 px around END
@@ -99,15 +150,12 @@ drive() {
   fi
   backdrop 40 60 940 620 && film_setup || return 1
 
-  # The first stroke of a process takes over half a second to draw its cards,
-  # and until then the trail stands still. So nobody films it.
-  vm "$CLICK" drag right $DOWN hold=1.5 >/dev/null || { fail "capsule-click drag failed"; return 1; }
-  recognised D
+  first_stroke || return 1
 
   # --- the overlay on its defaults ------------------------------------------
   # Down shows the firing card and the two direction cards. Down-right is held
   # until it has settled, then released: the trail straightens, holds, fades.
-  look cast-down "" "$DOWN" D 0.8 hold+600
+  look cast-down "" "$DOWN" D 0.8 hold+600 up+1500
   look cast-down-right "" "$DOWN_RIGHT" DR 0.8 hold+600 up+100 up+330 up+900
   look cast-no-match $'[cast.overlay.no-match]\nkind = "game-over"' "$CORNER $FROM" - 0.7 hold+600
 
@@ -150,6 +198,7 @@ drive() {
     printf '%s' "$EXPECTED" >"$ART/fired-expected.txt"
     fail "the drags did not fire the rules they draw (see $ART/fired.txt against $ART/fired-expected.txt, $ART/app.log)"
   fi
+  overlay_parts
   fire_effects
   say "$(find "$ART" -name 'cast-*.png' -o -name 'fire-*.png' | grep -c .) pictures: $(sed -nE 's/.*\.png ([0-9]+x[0-9]+ px, scale [0-9.]+),.*/\1/p' "$ART/cast-down.film" | head -1)"
 
