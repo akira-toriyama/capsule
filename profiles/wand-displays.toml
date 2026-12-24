@@ -1,6 +1,7 @@
 # capsule profile: wand-displays — a cast on each of two displays. macOS draws a
-# window on one display only, so wand needs a window per display. It takes
-# pictures and judges nothing yet (drivers/wand-displays.sh).
+# window on one display only, so wand needs a window per display. The gate is the
+# pixels of the overlay on the display of the cast, and none on the other
+# (drivers/wand-displays.sh). The parts of the overlay are `wand-cast`'s.
 #
 # Style: taplo's default (one space around `=`, comments on their own
 # line). The fleet's taplo CI enforces it.
@@ -19,18 +20,17 @@ patched-deps = []
 build = "CODESIGN_ID=- ./package.sh"
 app = "Wand.app"
 
-# The default look. The driver saves its other looks over it: this file plus
-# a few tables.
+# The default look.
 fixture = "fixtures/wand-cast.toml"
 fixture-dest = ".config/wand/config.toml"
 
 # WAND_DEBUG mirrors wand's log to stderr -> /tmp/capsule-app.log.
 launch-env = ["WAND_DEBUG=1"]
 
-# The films need the Screen Recording grant: without it the run fails.
+# The pictures need the Screen Recording grant: without it the run fails.
 verify-tier = "screenshot"
 
-# Pillow on the host, for the pixels of the fire effects.
+# Pillow on the host, for the pixels of the overlay.
 reads-pictures = true
 
 driver = "drivers/wand-displays.sh"

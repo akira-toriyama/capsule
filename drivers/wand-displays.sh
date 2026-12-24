@@ -1,33 +1,82 @@
 # shellcheck shell=bash
-# wand-displays — a cast on each of two displays, the second at the right and
-# then at the left of the main one. It takes pictures and judges nothing yet.
-# The left half fails: `peekaboo window set-bounds` reads `--x -1220` as an
-# option without a value.
+# wand-displays — a cast on each of two displays, with the second one at the
+# right of the main one, at its left and above it. macOS draws a window on one
+# display only, so wand has a window per display, and follows the displays as
+# they come and go: wand starts before the first second display.
+#
+# The gate: the overlay of a cast is on the display that the stroke is on, and
+# nothing of it is on the other. Its parts are `wand-cast`'s to judge.
 # shellcheck source=drivers/wand-cast.sh
 source drivers/wand-cast.sh
+
+# attach_display <side> <x> <y> — replace the second display.
+attach_display() {
+  vmsh "pkill capsule-display; sleep 2
+        nohup '$SHARE/capsule-display' 1280 800 $2 $3 >/tmp/display.log 2>&1 </dev/null &
+        for i in \$(seq 120); do grep -q ready /tmp/display.log && break; sleep 0.5; done
+        sleep 3; cat /tmp/display.log" >"$ART/display-$1.txt" 2>&1
+  grep -qx "ready $2 $3 1280 800" "$ART/display-$1.txt" \
+    || fail "lab: no second display at $2,$3 (see $ART/display-$1.txt)"
+}
+
+# shots <name> — both displays, in $ART/<name>-main.png and <name>-second.png.
+shots() {
+  vmget "/tmp/$1-main.png" "$ART/" && vmget "/tmp/$1-second.png" "$ART/"
+}
+
+# carry <dx> <dy> — move the backdrop by its title bar. peekaboo cannot: it
+# reads a negative coordinate as an option. The window can stop some points
+# short of the cursor, so it only has to be under the strokes.
+carry() {
+  [ "$1,$2" != 0,0 ] || return 0
+  local x=$((800 + $1)) y=$((72 + $2)) left=none top=none
+  vm "$CLICK" drag left 800,72 800,100 "$x,$((y + 28))" "$x,$y" hold=0.5 >/dev/null
+  sleep 1
+  ax_dump TextEdit "carried-$1,$2" && read -r left top _ < <(ax_frame "$ART/carried-$1,$2.txt" '^AXWindow')
+  [ "$left" != none ] && [ $((left - $1)) -ge -200 ] && [ $((left - $1)) -le 200 ] \
+    && [ $((top - $2)) -ge 0 ] && [ $((top - $2)) -le 200 ] \
+    || fail "lab: TextEdit's window is at $left,$top after a drag by $1,$2 from 40,60 (see $ART/carried-$1,$2.txt)"
+}
+
+# cast_on <side> <main|second> <x> <y> — a cast on the display with that origin,
+# at the place that it has in `wand-cast`.
+cast_on() {
+  local name="$1-$2" x="$3" y="$4" shown other
+  backdrop 40 60 900 600 && carry "$x" "$y" || return 1
+  local from="$((x + 400)),$((y + 300))" to="$((x + 400)),$((y + 400))"
+  # The first stroke after a change of the displays is not judged.
+  vm "$CLICK" drag right "$from" "$to" hold=1.5 >/dev/null || { fail "capsule-click drag failed"; return 1; }
+  recognised D
+  vmsh "'$CLICK' drag right $from $to hold=5 >/dev/null & sleep 3
+        /usr/sbin/screencapture -x /tmp/$name-held-main.png /tmp/$name-held-second.png
+        wait; sleep 1.5
+        /usr/sbin/screencapture -x /tmp/$name-left-main.png /tmp/$name-left-second.png"
+  recognised D
+  shots "$name-held" && shots "$name-left" || return 1
+  [ "$2" = main ] && other=second || other=main
+  shown="$(pixels changed "$ART/$name-held-$2.png" "$ART/$name-left-$2.png" "$REGION")" \
+    && other="$(pixels changed "$ART/$name-held-$other.png" "$ART/$name-left-$other.png" "$REGION")" \
+    || { fail "the pictures of $name cannot be read"; return 1; }
+  if [ "${shown% *}" -ge 5000 ] && [ "${other% *}" = 0 ]; then
+    say "$name: the overlay is on the display of the cast (${shown% *} px), and not on the other"
+  else
+    fail "$name: the overlay changed $shown on the display of the cast (at least 5000 px) and $other on the other (0; see $ART/$name-held-*.png)"
+  fi
+}
 
 drive() {
   clang -fobjc-arc -Wall -target arm64-apple-macos26.0 -framework Foundation \
     -framework CoreGraphics helpers/virtual-display.m -o "$STAGE/capsule-display" || return 1
+  launch_and_wait "/Contents/MacOS/wand" "wand" "event-tap: installed|tapCreate failed" || return 1
   film_setup || return 1
-  local side x place
-  for side in right left; do
-    [ $side = right ] && x=1024 || x=-1280
-    vmsh "pkill -f 'MacOS/wand'; pkill capsule-display; sleep 2; nohup '$SHARE/capsule-display' 1280 800 $x 0 >/tmp/display.log 2>&1 </dev/null & sleep 1
-          for i in \$(seq 60); do grep -q ready /tmp/display.log && break; sleep 0.5; done; cat /tmp/display.log" | tee "$ART/display-$side.txt"
-    grep -q ready "$ART/display-$side.txt" || { fail "no second display"; return 1; }
-    vmsh 'sleep 3; : >/tmp/capsule-app.log'
-    launch_and_wait "/Contents/MacOS/wand" "wand" "event-tap: installed|tapCreate failed" || return 1
-    for place in second main; do
-      local wx=$((x + 60)); [ $place = main ] && wx=40
-      backdrop $wx 60 900 600 || return 1
-      local sx=$((wx + 360))
-      # the first stroke warms the process up
-      vm "$CLICK" drag right $sx,300 $sx,400 hold=1.5 >/dev/null
-      vmsh "'$CLICK' drag right $sx,300 $sx,400 hold=5 >/tmp/drag.log 2>&1 & sleep 3; /usr/sbin/screencapture -x /tmp/a.png /tmp/b.png; wait; cat /tmp/drag.log"
-      vmget /tmp/a.png "$ART/$side-cast-on-$place-shot-main.png"; vmget /tmp/b.png "$ART/$side-cast-on-$place-shot-second.png"
-    done
-    vm cat /tmp/wand-fired >"$ART/fired-$side.txt"
-    app_log >"$ART/app-$side.log"
+
+  local place side x y
+  for place in "right 1024 0" "left -1280 0" "above 0 -800"; do
+    read -r side x y <<<"$place"
+    attach_display "$side" "$x" "$y" || return 1
+    cast_on "$side" second "$x" "$y"
+    cast_on "$side" main 0 0
   done
+  app_log >"$ART/app.log"
+  vm cat /tmp/wand-fired >"$ART/fired.txt"
 }
