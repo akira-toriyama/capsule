@@ -337,7 +337,7 @@ The **driver runs on the host** and reaches into the guest through
 `vm` / `pb` / `click` / `keys` / `ax_dump` / `snap`, and through the
 composed helpers that drivers share: `launch_and_wait`, `summon_until`,
 `open_calculator`, `poll`, `ax_wait`, `ax_frame` / `ax_centre`,
-`assert_labels`, `snap_bonus`, `film`. Each is in `verify.sh` because copies
+`assert_labels`, `snap_bonus`, `film`, `cpu_of`. Each is in `verify.sh` because copies
 in the drivers drift apart: until 2026-12-23 wand's and glance's parser of an
 AX frame skipped an element left of the screen, and facet's did not. That keeps the guest
 toolchain-free (JSON is parsed here) and keeps a driver readable as a
@@ -962,21 +962,38 @@ often on a loaded host (projects t-z720, 2026-12-23):
   failed command, and the exit status of a dropped ssh is 255. The loop's exit
   trap says `no verdict` and the exit status when neither PASS nor FAIL was
   said.
-- **macOS on the host drops the packets of an ssh to the clone.** The kernel's
-  log names the connection, with `reason: NECP`: that is the Local Network
-  privacy of macOS. The guest repeats its answer for 18 s and gives up. The
-  ssh hears of it at its first keepalive, 40 s after the last answer, and
-  exits 255. An ssh that is still connecting ends with `Connection timed out
-  during banner exchange`. Ten connections of this Mac ended so between 08:40
-  and 09:15 on 2026-12-23, and 3 of 12 gates met one.
+- **macOS on the host drops the packets of an ssh to the clone, unless the
+  subnet of the VMs is exempt from its Local Network privacy.** The kernel's
+  log names the connection, with `reason: NECP`. The guest repeats its answer
+  for 18 s and gives up. The ssh hears of it at its first keepalive, 40 s
+  after the last answer, and exits 255. An ssh that is still connecting ends
+  with `Connection timed out during banner exchange`.
 
-  It comes in spells of minutes, in which the system logs `Got local network
-  blocked notification` for each new connection. The spell of 09:48 began when
-  `nesessionmanager` logged `Updating policies`. In it, 210 short ssh commands
-  all ended well, so few connections are lost. The app that the terminal runs
-  in is not the cause: an ssh that was its own responsible process got the
-  same notifications. This lists the drops
-  (`log` alone is a builtin in zsh):
+  Two keys of Apple's
+  [TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)
+  exempt 192.168.64.0/24 on this Mac. dotfiles declares them in
+  [`system/modules/defaults.nix`](https://github.com/akira-toriyama/dotfiles/blob/main/system/modules/defaults.nix),
+  and they take effect after a restart of the Mac. Connections dropped before
+  and after:
+
+  | exempt | period | dropped |
+  |---|---|---|
+  | no | 2026-12-23 08:40 to 09:15 | 10 (3 of 12 gates met one) |
+  | no | 2026-12-23 14:24 to 15:24 | 15 |
+  | yes | 2026-12-23 21:58 to 2026-12-24 00:50 | 0 of 3557 |
+
+  The count does not separate the exemption from the restart, which was the
+  first in five weeks. Three ssh of the last period failed with no
+  `reason: NECP` in the kernel's log. Two were still connecting and said
+  `Connection reset by peer`; the third said nothing. The cause is not known.
+
+  Without the exemption, the drops come in spells of minutes, in which the
+  system logs `Got local network blocked notification` for each new
+  connection. The spell of 09:48 on 2026-12-23 began when `nesessionmanager`
+  logged `Updating policies`. In it, 210 short ssh commands all ended well, so
+  few connections are lost. The app that the terminal runs in is not the
+  cause: an ssh that was its own responsible process got the same
+  notifications. This lists the drops (`log` alone is a builtin in zsh):
 
   ```sh
   /usr/bin/log show --last 1h --predicate 'process == "kernel" AND eventMessage CONTAINS "reason: NECP"'
@@ -1204,6 +1221,39 @@ of 30 to 142 on the host:
   which posts the same way. With the key handled after the callback, as drag
   mode does (`KeyTap(answersLater: true)`), it got 6 of 6. perch#237 handles
   every key that way, so the driver asks Calculator for the digit.
+
+### A WindowServer that spins (t-tr0q, 2026-12-24)
+
+**A clone's WindowServer can take a whole core for minutes, and a window that the
+app drew can then be missing on the screen.** A gate that reads the screen fails
+with nothing wrong in the app. It was seen in loops of the steps of `perch-keys`
+(t-1zcv, 2026-12-24): perch's pills were in a picture of its window alone
+(`screencapture -l`) and not on the screen. An older perch (fc06c5e) met it too.
+One spell lasted about 10 minutes and ended by itself. Over 5 of its rounds
+WindowServer took 224 s of CPU time in about 210 s. The cause is not known,
+and about 210 more rounds of the steps in two clones did not bring it back.
+
+So the loop reads WindowServer's CPU after each FAIL, three times over 2 s, and
+says whether it spins: none of the three is under 80% of a core. The FAIL stays
+a FAIL. `window-server.log` keeps the readings, and the verdict says how often it
+was spinning.
+
+One reading does not tell: a healthy clone reached 101% too. Healthy clones, one
+reading every 2 s from the first ssh to the end of the gate, without the first
+five, at a load average of 13 to 47 on the host:
+
+| profile | readings | highest | highest that three in a row all reached |
+|---|---|---|---|
+| wand | 134 | 99% | 53% |
+| halo-ring | 155 | 101% | 48% |
+| facet-shell | 107 | 69% | 50% |
+| perch-keys | 122 | 88% | 36% |
+| wand-cast | 66 | 48% | 30% |
+| sill-prism | 7 | 23% | 13% |
+
+A `yes` in the guest, read in the place of WindowServer, gave 98.3, 94.5 and
+98.8%, and the loop said that it spins. No WindowServer that spins has met this
+check yet.
 
 ### Still unproven
 

@@ -105,7 +105,7 @@ tart get "$BASE" >/dev/null || {
 
 say()  { echo "capsule: $*"; }
 DECIDED=""   # set once the run has said PASS or FAIL
-fail() { echo "capsule: FAIL — $*" >&2; VERDICT=1 DECIDED=1; return 1; }
+fail() { echo "capsule: FAIL — $*" >&2; VERDICT=1 DECIDED=1; window_server; return 1; }
 
 # --- 1. profile -----------------------------------------------------
 pf()  { yq -p toml -o=json -r "(${1}) // \"\"" "$PROFILE"; }
@@ -554,6 +554,53 @@ count_log() {
 }
 logged() { [ "$(count_log "$1")" = "$2" ]; } # <pattern> <n>
 
+# cpu_of <pid> <seconds> [<n>] — the CPU time that a process in the guest takes,
+# in % of one core: over <seconds>, <n> times in a row (1), a line each. The
+# guest expands <pid>, so '$(pgrep -x Name)' is one too. Divided by the time
+# that passed, since a loaded host stretches a sleep. Exit 1 when the process
+# does not run.
+cpu_of() {
+  vmsh "perl -MTime::HiRes=time,sleep -e $(q '
+    sub cpu { my ($m, $s) = split /:/, `ps -o time= -p "$ARGV[0]" 2>/dev/null`; defined $s or exit 1; 60 * $m + $s }
+    my ($t, $c) = (time, cpu());
+    for (1 .. $ARGV[2]) {
+      sleep $ARGV[1]; my ($u, $d) = (time, cpu());
+      printf "%.1f\n", 100 * ($d - $c) / ($u - $t); ($t, $c) = ($u, $d);
+    }') \"$1\" $2 ${3:-1}"
+}
+
+# window_server — after each FAIL, say whether the clone's WindowServer spins.
+# While it does, a window that the app drew can be missing on the screen, and
+# the FAIL reads like the app's (docs/design.md §A WindowServer that spins). The
+# verdict stays FAIL: the app can be at fault too.
+#
+# It spins when none of three readings in a row is under WS_SPINS. One reading
+# does not tell: a healthy clone reached 101% over 2 s, and 53% three times in a
+# row.
+#
+# On stderr and with a file for the count, since `fail` also runs in subshells;
+# with its own stdin, since ssh would read the caller's.
+WS_SPINS=80   # % of a core
+WS_LOG="$ART/window-server.log"
+ws_spins() { # <percent>…
+  local c
+  for c in "$@"; do [ "${c%.*}" -ge "$WS_SPINS" ] || return 1; done
+}
+window_server() {
+  local cpu
+  cpu="$(cpu_of '$(pgrep -x WindowServer)' 2 3 </dev/null)" || {
+    say "lab: could not read the CPU of the clone's WindowServer (exit $?)" >&2; return 0; }
+  cpu="${cpu//$'\n'/ }"
+  # shellcheck disable=SC2086  # three words
+  if ws_spins $cpu; then
+    echo "$(date +%T) $cpu spins" >>"$WS_LOG"
+    say "lab: the clone's WindowServer spins (${cpu// /, }% of a core, 2 s each), so windows may be missing on its screen — suspect the clone before $NAME" >&2
+  else
+    echo "$(date +%T) $cpu" >>"$WS_LOG"
+    say "lab: the clone's WindowServer does not spin (${cpu// /, }% of a core, 2 s each)" >&2
+  fi
+}
+
 # front_app — the frontmost app's name, or empty.
 front_app() {
   vmsh 'lsappinfo info -only name "$(lsappinfo front)"' 2>/dev/null | sed -E 's/.*="?([^"]*)"?$/\1/'
@@ -901,6 +948,9 @@ if [ "$VERDICT" != "0" ]; then
   DROPS="$(grep -c '^[0-9:]* ' "$SSH_DROPS" 2>/dev/null || true)"
   [ "${DROPS:-0}" = 0 ] \
     || say "lab: ssh to the clone dropped $DROPS time(s) in this run ($SSH_DROPS) — suspect the clone before $NAME" >&2
+  SPINS="$(grep -c ' spins$' "$WS_LOG" 2>/dev/null || true)"
+  [ "${SPINS:-0}" = 0 ] \
+    || say "lab: the clone's WindowServer was spinning at $SPINS FAIL(s) in this run ($WS_LOG) — suspect the clone before $NAME" >&2
 elif [ -n "$PATCH" ]; then
   # Without the word PASS: this says nothing about the product.
   say "PATCHED BUILD, not the product: the gate is green — $NAME @ $WHAT (artifacts: $ART/)"

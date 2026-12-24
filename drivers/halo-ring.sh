@@ -207,12 +207,8 @@ look() {
 corner() { printf '%d,%d %d,%d %d,%d' $(($1 - 2)) $(($2 - 2)) $(($1 - 4)) $(($2 - 4)) $(($1 - 7)) $(($2 - 7)); }
 
 # cpu <seconds> — halo's CPU time over them, in % of one core. Of a reading
-# that was sent again, the last two lines count; exit 1 without two readings.
-cpu() {
-  resend "read halo's CPU time" vmsh "ps -o time= -p $HALO_PID; sleep $1; ps -o time= -p $HALO_PID" \
-    | awk -v s="$1" '{ split($1, m, ":"); t[NR] = m[1] * 60 + m[2] }
-                     END { if (NR < 2) exit 1; printf "%.1f\n", 100 * (t[NR] - t[NR - 1]) / s }'
-}
+# that was sent again, the last one counts.
+cpu() { resend "read halo's CPU time" cpu_of "$HALO_PID" "$1" | tail -n 1; }
 
 drive() {
   stage_helper window-watch.swift capsule-watch || { fail "no capsule-watch"; return 1; }
