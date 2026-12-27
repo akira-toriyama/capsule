@@ -20,14 +20,13 @@ packer {
   }
 }
 
+# Both come from the Makefile, through bake.sh.
 variable "vm_base_name" {
-  type    = string
-  default = "ghcr.io/cirruslabs/macos-tahoe-vanilla:latest" # macOS 26 floor; vanilla suffices (gate-proven)
+  type = string
 }
 
 variable "vm_name" {
-  type    = string
-  default = "capsule-base"
+  type = string
 }
 
 # Host public key seeded into the guest so the daily loop (verify.sh)

@@ -6,10 +6,12 @@ renaming a term lands in the same PR as the code change (house rule).
 - **capsule** — this project; a reproducible, disposable Tart VM for
   headless GUI verification. Also the metaphor: throw it → a lab
   appears; fold it → gone.
-- **base image** — the baked, cached macOS VM the recipe produces
-  (`capsule-base`), stored in `~/.tart`. Built from
-  `ghcr.io/cirruslabs/macos-tahoe-vanilla` (macOS 26 = the sill/wand OS
-  floor); the heavier `-base` variant is not needed.
+- **base image** — the baked, cached macOS VM the recipe produces, stored in
+  `~/.tart`, one for each macOS version of the guest: `capsule-base-27` from
+  `ghcr.io/cirruslabs/macos-golden-gate-vanilla` (the default) and `capsule-base`
+  from `ghcr.io/cirruslabs/macos-tahoe-vanilla` (macOS 26, the OS floor of the
+  apps; `MACOS=26`). The `Makefile` pins both tags. The heavier `-base` variant is
+  not needed.
 - **recipe** — the diffable source of truth: `provision/*.sh` +
   `packer/base.pkr.hcl` + `Makefile`. Bakes the base image. Lives in
   git; the image does not.
@@ -24,7 +26,7 @@ renaming a term lands in the same PR as the code change (house rule).
   over VNC with zero host windows. Alternatives (sqlite3 pre-seed,
   MDM/PPPC) are impractical here — see design.md.
 - **shared core** — what every verify VM needs, identical across apps:
-  macOS 26 base, 4CPU/8GB/50GB, one display of 1024×768 px at 1x,
+  4 CPUs and 8 GB, one display of 1024×768 px at 1x,
   AX + Screen-Recording grants for the ssh context, a click helper +
   peekaboo, SSH admin/admin. Baked into the base image. Deliberately
   **no toolchain**: apps are built and signed on the host and arrive
