@@ -7,7 +7,7 @@
 #
 # The entries put one of each kind of row on the panel. apps = ["*"] so all of
 # them show whatever is frontmost, keeping the VM gate target-independent and
-# deterministic. Actions are harmless: no run picks an entry.
+# deterministic. Actions are harmless: a run picks one entry, Beta.
 
 [failsafe]
 mouse-hold-timeout-seconds = 30
