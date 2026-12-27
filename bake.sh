@@ -71,8 +71,10 @@ PEEKABOO_VER="$("$PEEKABOO_BIN" --version 2>/dev/null | awk '{print $2; exit}')"
 # Compile the guest helper on the HOST (guest has no toolchain).
 # capsule-click is not baked: verify.sh compiles it each run and ships it
 # over the share (docs/design.md, "A synthetic event needs its sender alive").
+# Without -target it would run on the host's macOS and newer ones only, and the
+# guest can be older.
 mkdir -p .build
-swiftc -O -o .build/capsule-ax-dump helpers/ax-dump.swift
+swiftc -O -target "$(uname -m)-apple-macos26.0" -o .build/capsule-ax-dump helpers/ax-dump.swift
 echo "bake: compiled helpers/ax-dump.swift -> .build/"
 
 # --- 2. packer build ------------------------------------------------
