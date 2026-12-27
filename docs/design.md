@@ -336,20 +336,24 @@ new. Read in a guest with macOS 27.3 (26C62), baked from
   the sidebar. It happened in some connections and not in others; after a picture
   from the same server, the next move landed.
 - **The password is asked for once in the life of System Settings.** A new process
-  asks for it again at the "+" of the Screen Recording pane.
+  asks for it again at the "+" of the Screen Recording pane. The same goes for
+  macOS 26.5, where the sheet is 20 pt lower.
 - **The guest's own Screen Sharing gives good pictures**, on port 5900 with the
   account of the image. It took no pointer event from `vncdotool`. A connection
-  that follows the last one within seconds can end without a picture.
+  that follows the last one within seconds can end without a picture. In a macOS
+  26.5 guest it cost keys that went to tart's server: `admin` reached the password
+  sheet with four characters, in two runs of the step.
 
 - **A login can bring back a Finder window on Utilities**, seen once in five images. It
   covered System Settings, and it is white at the same points. Finder comes back
   without the window after `pkill -x Finder`.
 
-So `provision/30-consent-core.sh` sends its clicks and keys to tart's server and
-reads its pictures from Screen Sharing. Before each click it reads in the guest
+So `provision/30-consent-core.sh` sends its clicks and keys to tart's server. It
+reads the pictures of a macOS 27 guest from Screen Sharing, and those of a macOS 26
+guest from tart's server, where they are good. Before each click it reads in the guest
 where the pointer is. The steps of the Accessibility pane are there once for each
-macOS (`ask_26`, `ask_27`). A bake takes about 8 minutes, 40 seconds of them in
-packer.
+macOS (`ask_26`, `ask_27`). A bake of macOS 27 takes 8 to 9 minutes, 40 seconds
+of them in packer.
 
 ## Verify loop — `make verify` closes the circle (2026-08-03)
 

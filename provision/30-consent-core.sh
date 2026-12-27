@@ -77,18 +77,30 @@ for _ in $(seq 1 60); do
 done
 [ -n "$IP" ] || { echo "consent: VM never became SSH-reachable" >&2; exit 1; }
 
-# Input goes through the VNC server of tart, pictures come from the Screen
-# Sharing of the guest, which the vanilla images turn on: tart's server
-# misreads the framebuffer of a macOS 27 guest (docs/design.md §The consent
-# panes of macOS 27). `--delay` precedes -s/-p, as some versions of vncdotool
-# want it. The timeout is for a call that would never return.
+sshvm() {
+  ssh -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+      -o LogLevel=ERROR "admin@$IP" "$@"
+}
+GUEST_OS="$(sshvm sw_vers -productVersion)"
+echo "consent: $IMG runs macOS $GUEST_OS"
+
+# Input goes through the VNC server of tart, and so do the pictures of a macOS 26
+# guest. That server misreads the framebuffer of a macOS 27 guest (docs/design.md
+# §The consent panes of macOS 27), so those come from the guest's Screen Sharing,
+# which the vanilla images turn on. On macOS 26 it cost keys: with pictures from
+# it, `admin` reached the password sheet with four characters.
+# `--delay` precedes -s/-p, as some versions of vncdotool want it. The timeout is
+# for a call that would never return.
 vncc() { "$VNCDO" --delay 120 --timeout 60 -s "127.0.0.1::${VNC_PORT}" -p "$VNC_PASS" "$@" 2>/dev/null; }
-# shot <png> — a picture of the screen. A connection soon after the last one is
-# sometimes refused, or closed with no picture.
+# shot <png> — a picture of the screen. A connection to Screen Sharing soon after
+# the last one is sometimes refused, or closed with no picture.
 shot() {
   rm -f "$1"
   for _ in 1 2 3 4 5; do
-    "$VNCDO" --timeout 30 -s "$IP::5900" -u admin -p admin capture "$1" >/dev/null 2>&1 || true
+    case "$GUEST_OS" in
+      26.*) vncc capture "$1" || true ;;
+      *) "$VNCDO" --timeout 30 -s "$IP::5900" -u admin -p admin capture "$1" >/dev/null 2>&1 || true ;;
+    esac
     [ -s "$1" ] && return 0
     sleep 2
   done
@@ -146,17 +158,11 @@ wait_px() {
   return 1
 }
 
-sshvm() {
-  ssh -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-      -o LogLevel=ERROR "admin@$IP" "$@"
-}
 pb="/Users/admin/peekaboo/bin/peekaboo"
 granted() { # granted <Accessibility|Screen Recording>
   sshvm "$pb permissions status --all-sources" 2>/dev/null \
     | awk '/local runtime/{f=1} f' | grep -q "$1 (Required): Granted"
 }
-GUEST_OS="$(sshvm sw_vers -productVersion)"
-echo "consent: $IMG runs macOS $GUEST_OS"
 
 # aim <x> <y> — put the pointer there, and read in the guest that it is there. With
 # a macOS 27 guest, tart's server can drop a move or scale it for 1280x720, until
@@ -201,8 +207,9 @@ choose_wrapper() {
            key enter pause 2 key enter
       return
     fi
-    if is_px 420 472 blue; then vncc type admin pause 0.5 key enter; fi
-    sleep 1
+    # The point is on the blue button of both macOS. The sheet stays up for a
+    # moment after the password, and a second one would go to the file panel.
+    if is_px 420 482 blue; then vncc type admin pause 0.5 key enter; sleep 4; else sleep 1; fi
   done
   echo "consent: no file panel after the +" >&2
   return 1
