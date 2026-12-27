@@ -72,35 +72,55 @@ struct Button {
 }
 
 let src = CGEventSource(stateID: .hidSystemState)
-let takeTimeout: UInt64 = 10_000_000_000   // ns; a starved guest took 0.33 s
-
-func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
+let takeTimeout = 10.0   // s; a starved guest took 0.33 s
 
 func post(_ type: CGEventType, _ button: Button?, at pt: CGPoint) {
     let e = CGEvent(mouseEventSource: src, mouseType: type,
                     mouseCursorPosition: pt, mouseButton: button?.cg ?? .left)
     e?.setIntegerValueField(.mouseEventButtonNumber, value: button?.number ?? 0)
-    post(e, countedAs: type)
+    post(e)
 }
 
-/// Post one event and return once the window server has taken it: its
-/// per-type event counter moved past the value read before the post.
-func post(_ event: CGEvent?, countedAs type: CGEventType) {
+/// Every event of this process passes here once the window server has taken it.
+/// The tap is at the head of all of them, so an app that swallows an event does it
+/// later. The counters of `CGEventSource` say it too, but macOS 27 refreshes them
+/// only about every 0.5 s (docs/design.md, the same section).
+let taken = DispatchSemaphore(value: 0)
+let mine = Int64(getpid())
+var tap: CFMachPort?
+func listen() {
+    tap = CGEvent.tapCreate(
+        tap: .cghidEventTap, place: .headInsertEventTap, options: .listenOnly,
+        eventsOfInterest: ~0,
+        callback: { _, type, event, _ in
+            if type == .tapDisabledByTimeout, let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            if event.getIntegerValueField(.eventSourceUserData) == mine { taken.signal() }
+            return Unmanaged.passUnretained(event)
+        }, userInfo: nil)
+    guard let tap else {
+        FileHandle.standardError.write("capsule-click: no event tap: is the Accessibility grant there?\n".data(using: .utf8)!)
+        exit(3)
+    }
+    Thread.detachNewThread {
+        CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+        CFRunLoopRun()
+    }
+}
+
+/// Post one event and return once the window server has taken it.
+func post(_ event: CGEvent?) {
     guard let e = event else {
         FileHandle.standardError.write("CGEvent create failed\n".data(using: .utf8)!)
         exit(3)
     }
-    let before = CGEventSource.counterForEventType(.hidSystemState, eventType: type)
+    if tap == nil { listen() }
+    e.setIntegerValueField(.eventSourceUserData, value: mine)
     e.post(tap: .cghidEventTap)
-    let start = now()
-    while CGEventSource.counterForEventType(.hidSystemState, eventType: type) == before {
-        if now() - start > takeTimeout {
-            FileHandle.standardError.write(
-                "capsule-click: the window server did not take event type \(type.rawValue) within 10 s\n"
-                    .data(using: .utf8)!)
-            exit(4)
-        }
-        usleep(1_000)
+    guard taken.wait(timeout: .now() + takeTimeout) == .success else {
+        FileHandle.standardError.write(
+            "capsule-click: the window server did not take event type \(e.type.rawValue) within 10 s\n"
+                .data(using: .utf8)!)
+        exit(4)
     }
 }
 
@@ -175,8 +195,7 @@ func wheel(_ args: [String]) {
     for _ in 0..<abs(lines) {
         // The wheel's own sign is the other way around: positive scrolls back.
         post(CGEvent(scrollWheelEvent2Source: src, units: .line, wheelCount: 1,
-                     wheel1: lines > 0 ? -1 : 1, wheel2: 0, wheel3: 0),
-             countedAs: .scrollWheel)
+                     wheel1: lines > 0 ? -1 : 1, wheel2: 0, wheel3: 0))
         usleep(20_000)
     }
 }
@@ -186,16 +205,16 @@ func key(_ args: [String]) {
     else { usage("a key needs <virtual-key-code> [cmd]") }
     let command: CGKeyCode = 55
     let flags: CGEventFlags = args.count == 2 ? .maskCommand : []
-    func send(_ code: CGKeyCode, down: Bool, _ flags: CGEventFlags, as type: CGEventType) {
+    func send(_ code: CGKeyCode, down: Bool, _ flags: CGEventFlags) {
         let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down)
         e?.flags = flags
-        post(e, countedAs: type)
+        post(e)
         usleep(40_000)
     }
-    if !flags.isEmpty { send(command, down: true, flags, as: .flagsChanged) }
-    send(code, down: true, flags, as: .keyDown)
-    send(code, down: false, flags, as: .keyUp)
-    if !flags.isEmpty { send(command, down: false, [], as: .flagsChanged) }
+    if !flags.isEmpty { send(command, down: true, flags) }
+    send(code, down: true, flags)
+    send(code, down: false, flags)
+    if !flags.isEmpty { send(command, down: false, []) }
 }
 
 let args = Array(CommandLine.arguments.dropFirst())

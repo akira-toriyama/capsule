@@ -86,8 +86,8 @@ missed it.
   recipe-not-auto-build", which was overstated.*
 - Baking is **local-only, and proven**: `packer` (v1.15.4, re-measured
   2026-08-04) runs `make bake` on the host — ~1 min packer build plus
-  the scripted consent, ~4 min end-to-end (§Bake result,
-  §Reproducibility). GitHub-hosted CI still cannot bake — that
+  the scripted consent, ~4 min end-to-end for macOS 26 (§Bake result,
+  §Reproducibility) and ~8 min for macOS 27 (§The consent panes of macOS 27). GitHub-hosted CI still cannot bake — that
   judgment is unchanged; only the "never run / unverified DRAFT"
   status is history.
 
@@ -341,7 +341,7 @@ new. Read in a guest with macOS 27.3 (26C62), baked from
   account of the image. It took no pointer event from `vncdotool`. A connection
   that follows the last one within seconds can end without a picture.
 
-- **A login can bring back a Finder window on Utilities**, once in five bakes. It
+- **A login can bring back a Finder window on Utilities**, seen once in five images. It
   covered System Settings, and it is white at the same points. Finder comes back
   without the window after `pkill -x Finder`.
 
@@ -563,7 +563,7 @@ theoretical fallback. It is also ~7 GB smaller than the 27 GB the OCI
 base occupies. `make import` overwrites `$(IMAGE)`; import under another
 name (`tart import x.tvm <other>`) when you want to keep the current one.
 
-### Bootstrapping a machine that has no `capsule-base` (2026-08-04)
+### Bootstrapping a machine that has no base image (2026-08-04)
 
 Two routes, and the canonical one is the recipe, not a parked blob:
 
@@ -573,8 +573,8 @@ Two routes, and the canonical one is the recipe, not a parked blob:
   zero prompts. A Claude session completes it alone. Prerequisites the
   scripts themselves point to when missing: `packer` (brew, exempt from
   the source-over-brew rule), vncdotool in `~/.tart/capsule-venv`, and
-  the one-time ~27 GB `macos-tahoe-vanilla` pull; after the pull the
-  bake is ~4 min. There is deliberately NO standing shared `.tvm` drop
+  the one-time pull of the vanilla image (~27 GB for macOS 26, ~33 GB
+  for 27); after the pull the bake is ~4 min for 26 and ~8 min for 27. There is deliberately NO standing shared `.tvm` drop
   — since the bake is human-zero, a parked 19 GiB file is just a stale
   snapshot waiting to diverge from the recipe (§Image vs recipe).
 - **`.tvm` import is the fast path when a peer Mac already has the
@@ -839,12 +839,17 @@ average 30-108 on 12 cores, two VMs up):
   counter passed 5 runs of 5; its step-3 mouse-downs were taken after
   35.9, 325.7, 1.6, 12.0 and 162.4 ms, and the old helper would have lost
   the two slow ones.
+- **On macOS 27.3 the counter moves only about every 0.5 s** (2026-12-28). In a
+  probe that posted a move every 1.5 s it was 386-389 ms late each time, and an
+  event tap saw the same moves after 0-15 ms. A stroke of 13 steps that waited for
+  the counter took 6.5 s from down to hold, and wand-cast found each of its films
+  standing still. With the tap, 13 steps took 0.2 s.
 - Rule: **a helper that posts a synthetic event stays alive until the
-  window server has taken it.** `capsule-click` waits for each event's
-  counter after posting it (exit 4 after 10 s), and facet-edit checks its
-  exit status, so a lost click is reported as the lab's failure instead
-  of a verdict on the app. When no menu follows a delivered click,
-  facet-edit names which side lost it from facet's trace.
+  window server has taken it.** `capsule-click` waits until its own event tap, at
+  the head of the HID events, has seen each event (exit 4 after 10 s), and
+  facet-edit checks its exit status, so a lost click is reported as the lab's
+  failure instead of a verdict on the app. When no menu follows a delivered
+  click, facet-edit names which side lost it from facet's trace.
 - **The helper rides the share, not the image.** Baked, a helper fix
   waits for the next bake. `verify.sh` compiles `helpers/click.swift` on
   the host (cached by source hash under `~/.tart/capsule-helpers/`) and
