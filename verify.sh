@@ -320,6 +320,8 @@ tart delete "$VM" 2>/dev/null || true     # a stale clone from a crashed run
 say "cloning $BASE -> $VM (APFS copy-on-write)"
 tart clone "$BASE" "$VM"
 trap cleanup EXIT
+GUEST="$BASE"   # for the verdict; the macOS in it joins once the clone answers
+echo "image: $BASE" >"$ART/guest.txt"
 # Both parts are load-bearing. Without `px` the unit is points, and tart
 # gives the guest the scale of the host's main screen. Without
 # --no-display-refit the guest can resize itself, and every click
@@ -837,6 +839,13 @@ resend "keep the display awake" \
   vmsh 'nohup caffeinate -u -t 1800 >/dev/null 2>&1 </dev/null & echo awake' >/dev/null \
   || { fail "lab: could not start caffeinate in the clone (exit $?)"; exit 1; }
 
+# An app can pass on one macOS and fail on another, and a name of an image does
+# not prove what is in it, so the clone says it.
+resend "read the clone's macOS" vm sw_vers >>"$ART/guest.txt" \
+  || { fail "lab: could not read the clone's macOS (exit $?)"; exit 1; }
+GUEST="macOS $(awk '/^ProductVersion:/ {print $2}' "$ART/guest.txt") ($BASE)"
+say "the clone runs $GUEST"
+
 # A bare desktop: the login reopened nothing but Finder, and the System
 # Settings app does not run (its windows go with its process). loginwindow
 # reopens every app of its persistent-apps (TAL) list once per login,
@@ -946,7 +955,7 @@ settings_procs after || true
 
 DECIDED=1
 if [ "$VERDICT" != "0" ]; then
-  say "FAIL — $NAME @ $WHAT (artifacts: $ART/)" >&2
+  say "FAIL — $NAME @ $WHAT on $GUEST (artifacts: $ART/)" >&2
   DROPS="$(grep -c '^[0-9:]* ' "$SSH_DROPS" 2>/dev/null || true)"
   [ "${DROPS:-0}" = 0 ] \
     || say "lab: ssh to the clone dropped $DROPS time(s) in this run ($SSH_DROPS) — suspect the clone before $NAME" >&2
@@ -955,8 +964,8 @@ if [ "$VERDICT" != "0" ]; then
     || say "lab: the clone's WindowServer was spinning at $SPINS FAIL(s) in this run ($WS_LOG) — suspect the clone before $NAME" >&2
 elif [ -n "$PATCH" ]; then
   # Without the word PASS: this says nothing about the product.
-  say "PATCHED BUILD, not the product: the gate is green — $NAME @ $WHAT (artifacts: $ART/)"
+  say "PATCHED BUILD, not the product: the gate is green — $NAME @ $WHAT on $GUEST (artifacts: $ART/)"
 else
-  say "PASS — $NAME @ $WHAT verified in a fresh clone (artifacts: $ART/)"
+  say "PASS — $NAME @ $WHAT verified in a fresh clone, $GUEST (artifacts: $ART/)"
 fi
 exit "$VERDICT"
