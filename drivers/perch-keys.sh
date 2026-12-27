@@ -24,7 +24,10 @@
 #               digit of Calculator: Calculator shows that digit.
 #   6. search — `overlay --search` over a dialog of three named buttons: the
 #               query numbers the ones that match, Backspace widens it, and a
-#               digit presses the button with that number.
+#               digit presses the button with that number. With Shift it asks
+#               for the button's menu. When nothing matches, only the query is
+#               there and a digit is a letter of it. `overlay --windows` cuts
+#               the title of the dialog after 64 characters.
 # No pill is left when a mode ends, and a mode that pressed nothing leaves the
 # picture from before it.
 
@@ -127,10 +130,10 @@ ended() {
 
 overlay() { vm "$GUEST_APP/Contents/MacOS/perch" overlay "$@" || fail "perch overlay $* failed"; }
 
-# search_open <n> — start search mode for the <n>th time. It numbers nothing
-# until the query has a letter.
+# search_open <n> [--windows] — start search mode for the <n>th time.
+# `--search` numbers nothing until the query has a letter.
 search_open() {
-  overlay --search || return 1
+  overlay "${2:---search}" || return 1
   poll 30 logged "search: mode entered" "$1" || { fail "6. search: search mode did not start (see $ART/app.log)"; return 1; }
 }
 
@@ -274,7 +277,8 @@ steps() {
   # is in Alpha and in Charlie, and Alpha starts with it, so Charlie is 2.
   # osacompile gives the dialog no bundle id, and perch labels no app without
   # one.
-  vmsh "osacompile -o $DIALOG -e 'set r to button returned of (display dialog \"capsule\" buttons {\"Alpha\", \"Bravo\", \"Charlie\"})' \
+  local title="A title of more than sixty-four characters, so that the list of windows has to cut it"
+  vmsh "osacompile -o $DIALOG -e 'set r to button returned of (display dialog \"capsule\" with title \"$title\" buttons {\"Alpha\", \"Bravo\", \"Charlie\"})' \
           -e 'do shell script \"printf %s \" & quoted form of r & \" >$PICKED\"' \
         && plutil -insert CFBundleIdentifier -string capsule.pick $DIALOG/Contents/Info.plist \
         && codesign -f -s - $DIALOG && open $DIALOG" >"$ART/dialog.out" 2>&1 \
@@ -285,6 +289,11 @@ steps() {
     read -r x y w h < <(ax_frame "$ART/dialog-ax.txt" "AXButton.*title=\"$name\"")
     echo "$name $((x + 3)),$((y + 4)),24,16"
   done >"$ART/dialog.spots"
+  # Under the top border of the query, which is at the top centre of the screen.
+  echo "query 490,28,44,5" >"$ART/query.spots"
+  # The two ends of a pill with a digit and 64 characters of the fixture's font,
+  # in the first row of the list, and the screen beside them.
+  printf '%s\n' "in-left 220,82,20,12" "in-right 784,82,20,12" "out-left 190,82,20,12" "out-right 814,82,20,12" >"$ART/list.spots"
   screen dialog
   search_open 1 || return 1
   press a l
@@ -294,14 +303,30 @@ steps() {
   press bsp
   shown search-widened "$MATCH" "$ART/dialog.spots" '^(Alpha|Charlie)$' || return 1
   same search-widened search-al || return 1
+  press z
+  shown search-none "$MATCH" "$ART/dialog.spots" '^$' || return 1
+  shown search-none-query "$PILL" "$ART/query.spots" '' || return 1
+  press 2 bsp bsp
+  shown search-back "$MATCH" "$ART/dialog.spots" '^(Alpha|Charlie)$' || return 1
+  same search-back search-al || return 1
   press esc
   ended search 1 "6. search" || return 1
   same search-cancelled dialog || return 1
-  search_open 2 || return 1
-  press a l 2
+  search_open 2 --windows || return 1
+  shown search-windows "$MATCH" "$ART/list.spots" '^in' || return 1
+  press esc
   ended search 2 "6. search" || return 1
+  search_open 3 || return 1
+  press a l shift-2
+  ended search 3 "6. search" || return 1
+  # A button of a dialog has no menu, so the answer is an error.
+  poll 30 logged "dispatch: AXShowMenu" 1 || { fail "6. search: Shift+2 did not ask for a menu (see $ART/app.log)"; return 1; }
+  same search-menu dialog || return 1
+  search_open 4 || return 1
+  press a l 2
+  ended search 4 "6. search" || return 1
   picked() { [ "$(vm cat "$PICKED" 2>/dev/null)" = Charlie ]; }
   poll 30 picked || { fail "6. search: want the dialog to answer Charlie, got '$(vm cat "$PICKED" 2>/dev/null)' (see $ART/app.log)"; return 1; }
   shown search-ended "$MATCH" "$ART/dialog.spots" '^$' || return 1
-  say "6. search — al numbers Alpha and Charlie, alp Alpha alone, Backspace widens it, 2 presses Charlie"
+  say "6. search — al numbers Alpha and Charlie, alp Alpha alone, Backspace widens it, alz numbers nothing, Shift+2 asks for a menu, 2 presses Charlie; the list cuts a title at 64 characters"
 }
