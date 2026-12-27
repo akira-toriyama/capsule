@@ -1419,6 +1419,15 @@ None was: 18 drags of a window by its title bar and 18 double-clicks on it all
 took effect, 10 of each beside six busy loops in the guest, and the guest's log
 has no `Sender is prohibited from synthesizing events` line.
 
+### A window drag on macOS 27 (glance, t-66tn, 2026-12-28)
+
+**A drag of a window by its title bar ends 1 pt short to the right and down in a
+macOS 27.3 guest.** glance's panel went from (580,128) to (619,187) for a drag by
+40,60, and to (540,68) for one by -40,-60. TextEdit's window also moved 59 pt for
+60, in three drags of three. In the macOS 26.5 guest the same drag of the panel
+moves it by the full 60, with the same `capsule-click`. So `glance-panel.sh` takes
+both places.
+
 ### Still unproven
 
 - ~~The recipe does not pin peekaboo~~ — closed 2026-08-04 (t-qahk):
