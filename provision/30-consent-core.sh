@@ -15,14 +15,14 @@
 #
 # Mechanism: the VM runs with Virtualization.framework's VNC server
 # (`tart run --vnc-experimental`, no host window) and vncdotool drives
-# the consent UI. Every click is STATE-VERIFIED over SSH via
-# `peekaboo permissions status` — no blind click sequences. On failure
-# a screenshot lands in artifacts/ for diagnosis.
+# the consent UI. Each step waits for a pixel of the surface that it needs,
+# and the grant itself is read over SSH via `peekaboo permissions status`.
+# A failed attempt leaves a screenshot in artifacts/ and starts over.
 #
-# Coordinates are pixels of the VNC framebuffer, in the FRESH-IMAGE state
-# (consent lists empty except what this script registers). The display is
-# pinned to 1024x768 px at 1x, so a pixel is a point. Re-measure the
-# coordinates if macOS moves the Privacy & Security layout.
+# Coordinates are pixels of the screen, in the FRESH-IMAGE state (consent
+# lists empty except what this script registers). The display is pinned to
+# 1024x768 px at 1x, so a pixel is a point. macOS moves these panes: a new
+# major version needs its own `ask_<version>` below.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -57,6 +57,7 @@ tart run "$IMG" --no-graphics --vnc-experimental >"$RUNLOG" 2>&1 &
 TART_PID=$!
 cleanup() { kill "$TART_PID" 2>/dev/null || true; }
 trap cleanup EXIT
+PROBE="$(mktemp -d -t capsule-consent)/probe.png"
 
 VNC_URL=""
 for _ in $(seq 1 30); do
@@ -64,7 +65,7 @@ for _ in $(seq 1 30); do
   [ -n "$VNC_URL" ] && break
   sleep 2
 done
-[ -n "$VNC_URL" ] || { echo "consent: no VNC URL from tart run" >&2; exit 1; }
+[ -n "$VNC_URL" ] || { echo "consent: no VNC URL from tart run: $(tail -n 3 "$RUNLOG")" >&2; exit 1; }
 VNC_PASS="${VNC_URL#vnc://:}"; VNC_PASS="${VNC_PASS%%@*}"
 VNC_PORT="${VNC_URL##*:}"
 
@@ -76,92 +77,75 @@ for _ in $(seq 1 60); do
 done
 [ -n "$IP" ] || { echo "consent: VM never became SSH-reachable" >&2; exit 1; }
 
-vncc() { "$VNCDO" -s "127.0.0.1::${VNC_PORT}" -p "$VNC_PASS" "$@" 2>/dev/null; }
-# --delay (global option) must precede -s/-p in some vncdotool versions.
-vncslow() { "$VNCDO" --delay 120 -s "127.0.0.1::${VNC_PORT}" -p "$VNC_PASS" "$@" 2>/dev/null; }
+# Input goes through the VNC server of tart, pictures come from the Screen
+# Sharing of the guest, which the vanilla images turn on: tart's server
+# misreads the framebuffer of a macOS 27 guest (docs/design.md §The consent
+# panes of macOS 27). `--delay` precedes -s/-p, as some versions of vncdotool
+# want it. The timeout is for a call that would never return.
+vncc() { "$VNCDO" --delay 120 --timeout 60 -s "127.0.0.1::${VNC_PORT}" -p "$VNC_PASS" "$@" 2>/dev/null; }
+# shot <png> — a picture of the screen. A connection soon after the last one is
+# sometimes refused, or closed with no picture.
+shot() {
+  rm -f "$1"
+  for _ in 1 2 3 4 5; do
+    "$VNCDO" --timeout 30 -s "$IP::5900" -u admin -p admin capture "$1" >/dev/null 2>&1 || true
+    [ -s "$1" ] && return 0
+    sleep 2
+  done
+  return 1
+}
+snap() { shot "artifacts/consent-$1.png" || true; }
 
-# Wait for the pinned framebuffer. A click on any other size lands on the
-# wallpaper and hides every window (Tahoe's click-wallpaper-to-show-desktop
+# Wait for the pinned display. A click on any other size lands on the
+# wallpaper and hides every window (the click-wallpaper-to-show-desktop
 # trap). The width is not stable from the first frame: an early-boot capture
 # can report 1280px and only settle to the pinned geometry seconds later
 # (observed 2026-08-03), so probe until it settles rather than aborting
 # on the first sample. A width that NEVER settles means that the pin does
 # not hold, and must still abort.
-FB_PROBE="$(mktemp -t capsule-fb).png"
 FB_W=""
 for _ in $(seq 1 20); do
-  vncc capture "$FB_PROBE" || true
-  FB_W="$(sips -g pixelWidth "$FB_PROBE" 2>/dev/null | awk '/pixelWidth/{print $2}')"
+  shot "$PROBE" || true
+  FB_W="$(sips -g pixelWidth "$PROBE" 2>/dev/null | awk '/pixelWidth/{print $2}')"
   [ "$FB_W" = 1024 ] && break
-  echo "consent: framebuffer ${FB_W:-?}px — waiting for the pinned 1024x768 geometry"
+  echo "consent: display ${FB_W:-?}px — waiting for the pinned 1024x768 geometry"
   sleep 3
 done
-rm -f "$FB_PROBE"
-[ -n "$FB_W" ] || { echo "consent: could not measure VNC framebuffer" >&2; exit 1; }
 [ "$FB_W" = 1024 ] || {
-  echo "consent: framebuffer ${FB_W}px is not the pinned 1024px — aborting" >&2; exit 1; }
-click_at() { vncc move "$1" "$2" click 1; }
+  echo "consent: display ${FB_W:-of unknown width}px, not the pinned 1024px — aborting" >&2; exit 1; }
 
-# Two observed failure modes make fixed sleeps unusable, so every click
-# is gated on pixel probes:
-#   - the privacy panes render their rows SECONDS after the window opens
-#     (an early click hits empty pane, then the blind password typing
-#     goes nowhere);
-#   - the base image restores a Terminal window at login, which can sit
-#     ON TOP of System Settings — a click then lands in the shell and
-#     "admin" is typed at the prompt (`zsh: command not found: admin`).
-# Probes: ANCHOR is pane-white only when System Settings is frontmost;
-# ROW_ICON is the first row's dark app icon, white while the list is
-# still empty. The toggle itself is near-white in BOTH states, so it
-# cannot be used as its own readiness probe.
+# Fixed sleeps cannot drive these panes: they draw their rows and sheets
+# SECONDS after the click that opens them, and the base image restores a
+# Terminal window at login, which can sit ON TOP of System Settings (a click
+# then lands in the shell, and "admin" is typed at the prompt). So each click
+# waits for a pixel that only the surface under it has.
 PYBIN="$(dirname "$VNCDO")/python3"
 [ -x "$PYBIN" ] || PYBIN="python3"
-pixel_at() { # pixel_at <png> <x> <y> -> "R,G,B"
-  "$PYBIN" - "$1" "$2" "$3" <<'PY' 2>/dev/null
+# is_px <x> <y> <white|dark|blue|red> — asks the last picture.
+is_px() {
+  "$PYBIN" - "$PROBE" "$@" 2>/dev/null <<'PY'
 import sys
 from PIL import Image
-p, x, y = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-print(",".join(str(v) for v in Image.open(p).convert("RGB").getpixel((x, y))))
+path, x, y, want = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+r, g, b = Image.open(path).convert("RGB").getpixel((x, y))
+sys.exit(not {
+    "white": min(r, g, b) > 225,
+    "dark": max(r, g, b) < 120,
+    "blue": b > 200 and r < 120,
+    "red": r > 170 and max(g, b) < 110,
+}[want])
 PY
 }
-ANCHOR_X=600; ANCHOR_Y=100   # pane background — white iff Settings is frontmost
-ROW_X=414;    ROW_Y=167      # first row's app icon — dark once the list renders
-
-# Step A's AX request raises an "Accessibility Access" alert, and that
-# alert sits exactly ON the row area (x 283..741, y 155..333) — so the
-# row probe reads alert chrome, never the row icon, and the run stalls
-# until it gives up (observed 2026-08-03). Its "Open System Settings"
-# button dismisses the alert AND re-fronts the pane we want; when no
-# alert is up the same point is empty pane, so the click is harmless.
-# Only ever call this once the pane is known frontmost — a blind click
-# could land on the wallpaper, which on Tahoe hides every window.
-ALERT_OK_X=576; ALERT_OK_Y=304
-
-is_light() { [ "$(( ${1%%,*} ))" -gt 200 ]; }
-is_dark()  { [ "$(( ${1%%,*} ))" -lt 120 ]; }
-
-wait_front() { # System Settings frontmost and its pane drawn
-  local probe; probe="$(mktemp -t capsule-front).png"
-  for _ in $(seq 1 15); do
-    vncc capture "$probe"
-    is_light "$(pixel_at "$probe" $ANCHOR_X $ANCHOR_Y)" && { rm -f "$probe"; return 0; }
-    sleep 2
+# wait_px <x> <y> <colour> — a picture takes about 8 s.
+wait_px() {
+  for _ in 1 2 3 4 5; do
+    shot "$PROBE" && is_px "$@" && return 0
+    sleep 1
   done
-  rm -f "$probe"; return 1
+  echo "consent: no $3 pixel at $1,$2" >&2
+  return 1
 }
 
-wait_row() { # frontmost AND the first list row has rendered
-  local probe; probe="$(mktemp -t capsule-row).png"
-  for _ in $(seq 1 15); do
-    vncc capture "$probe"
-    if is_light "$(pixel_at "$probe" $ANCHOR_X $ANCHOR_Y)" \
-       && is_dark "$(pixel_at "$probe" $ROW_X $ROW_Y)"; then
-      rm -f "$probe"; return 0
-    fi
-    sleep 2
-  done
-  rm -f "$probe"; return 1
-}
 sshvm() {
   ssh -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
       -o LogLevel=ERROR "admin@$IP" "$@"
@@ -171,63 +155,120 @@ granted() { # granted <Accessibility|Screen Recording>
   sshvm "$pb permissions status --all-sources" 2>/dev/null \
     | awk '/local runtime/{f=1} f' | grep -q "$1 (Required): Granted"
 }
-snap() { vncc capture "artifacts/consent-$1.png" || true; }
+GUEST_OS="$(sshvm sw_vers -productVersion)"
+echo "consent: $IMG runs macOS $GUEST_OS"
 
-# --- A. register sshd-keygen-wrapper in the AX list -----------------
-sshvm "$pb see --app Finder --json >/dev/null 2>&1 || true"
-sleep 2
-
-# --- B. Accessibility toggle ---------------------------------------
-if ! granted "Accessibility"; then
-  # The restored Terminal window would otherwise cover the pane.
-  sshvm 'pkill -x Terminal 2>/dev/null || true'
-  sshvm 'open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"'
-  for attempt in 1 2 3; do
-    wait_front || { sleep 3; continue; }
-    click_at $ALERT_OK_X $ALERT_OK_Y
-    sleep 2
-    wait_row || { sleep 3; continue; }
-    click_at 823 168             # row 1 toggle (sshd-keygen-wrapper is the only row)
-    sleep 2
-    vncslow type admin         # password sheet — field is pre-focused
+# aim <x> <y> — put the pointer there, and read in the guest that it is there. With
+# a macOS 27 guest, tart's server can drop a move or scale it for 1280x720, until
+# a picture is taken from it (docs/design.md §The consent panes of macOS 27).
+aim() {
+  local at
+  for _ in 1 2 3 4 5; do
+    vncc move "$1" "$2"
+    at="$(sshvm "osascript -l JavaScript -e 'ObjC.import(\"AppKit\");
+      const p = \$.NSEvent.mouseLocation;
+      Math.round(p.x) + \" \" + Math.round(768 - p.y)'")"
+    [ "$at" = "$1 $2" ] && return 0
+    echo "consent: the pointer is at $at, not at $1 $2"
+    vncc capture "$PROBE"
     sleep 1
-    vncc key enter
-    sleep 4
-    granted "Accessibility" && break
-    snap "ax-attempt$attempt"
   done
-  granted "Accessibility" || { snap ax-fail; echo "consent: AX toggle failed (artifacts/consent-ax-fail.png)" >&2; exit 1; }
-fi
+  return 1
+}
+click_at() { aim "$1" "$2" && vncc move "$1" "$2" pause 0.3 click 1; }
+
+# open_pane <anchor> — a new System Settings on that pane of Privacy &
+# Security, in front and drawn: its title bar is white at 600,100. What an
+# earlier attempt left open goes with the old one. A login can bring back a
+# Terminal, or a Finder window that is as white; a Finder that was killed comes
+# back without it. Soon after a login, `open` can fail with -600.
+open_pane() {
+  sshvm "pkill -x Terminal; pkill -x Finder; pkill -f 'System Settings.app/Contents'; sleep 2
+         for _ in 1 2 3 4 5 6 7 8 9 10; do
+           open 'x-apple.systempreferences:com.apple.preference.security?$1' 2>/dev/null && break
+           sleep 2
+         done"
+  wait_px 600 100 white
+}
+# choose_wrapper — after the click on a "+": Go to the path in the file panel, take
+# the suggestion, add it. The panel is wider than System Settings. A System
+# Settings that has not had the password yet can ask for it before the panel.
+choose_wrapper() {
+  for _ in 1 2 3 4 5 6; do
+    shot "$PROBE" || continue
+    if is_px 920 300 white; then
+      vncc key super-shift-g pause 3 type /usr/libexec/sshd-keygen-wrapper pause 1.5 \
+           key enter pause 2 key enter
+      return
+    fi
+    if is_px 420 472 blue; then vncc type admin pause 0.5 key enter; fi
+    sleep 1
+  done
+  echo "consent: no file panel after the +" >&2
+  return 1
+}
+
+# --- A. Accessibility ----------------------------------------------
+# What stands between the pane and the password sheet, whose field has the
+# focus. One row in the TCC database is the result on both: kTCCServiceAccessibility
+# for sshd-keygen-wrapper.
+#
+# macOS 27 calls the pane "System & App Protection Override". Its "+" opens a
+# menu, and a sheet then wants an OK on each of five warnings, in a list that
+# no wheel event scrolled; the thumb of its scroller does.
+ask_27() {
+  click_at 406 257 && sleep 2 && click_at 454 286        # + ▸ Choose App…
+  choose_wrapper || return 1
+  wait_px 665 512 blue && click_at 360 506 || return 1   # Override System Protections
+  wait_px 495 178 red || return 1
+  click_at 708 377
+  aim 773 395; vncc move 773 395 pause 0.3 mousedown 1 pause 0.3 move 773 430 pause 0.3 move 773 470 pause 0.3 mouseup 1
+  sleep 1; click_at 708 416; click_at 708 500
+  aim 773 470; vncc move 773 470 pause 0.3 mousedown 1 pause 0.3 move 773 520 pause 0.3 move 773 575 pause 0.3 mouseup 1
+  sleep 1; click_at 708 459; click_at 708 532
+  sleep 1; click_at 396 615                              # Allow System & App Protection Override
+  wait_px 420 504 blue                                   # Unlock
+}
+# macOS 26 lists the client of the failed AX request below, with a switch. The
+# request also raises an alert, exactly ON the row (x 283..741, y 155..333). Its
+# "Open System Settings" button dismisses it; with no alert up, the same point
+# is empty pane. The switch is near-white in BOTH states, so the wait is for
+# the row's dark icon.
+ask_26() {
+  click_at 576 304; sleep 2
+  wait_px 414 167 dark || return 1
+  click_at 823 168; sleep 2
+}
+ASK="ask_${GUEST_OS%%.*}"
+command -v "$ASK" >/dev/null || {
+  echo "consent: no steps for the privacy panes of macOS $GUEST_OS" >&2; exit 1; }
+for attempt in 1 2 3; do
+  granted "Accessibility" && break
+  sshvm "$pb see --app Finder --json >/dev/null 2>&1 || true"
+  if open_pane Privacy_Accessibility && "$ASK"; then
+    vncc type admin pause 0.5 key enter
+    sleep 4
+  fi
+  granted "Accessibility" || snap "ax-attempt$attempt"
+done
+granted "Accessibility" || { echo "consent: no Accessibility grant (artifacts/consent-ax-attempt*.png)" >&2; exit 1; }
 echo "consent: Accessibility granted (ssh context)"
 
-# --- C. Screen Recording via + -> Go-to sheet ----------------------
-if ! granted "Screen Recording"; then
-  sshvm 'pkill -x Terminal 2>/dev/null || true'
-  sshvm 'open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"'
-  sleep 4
-  for attempt in 1 2 3; do
-    # The SR list starts EMPTY (no row to wait for) — front check only.
-    wait_front || sleep 3
-    click_at 404 204           # "+" under the Screen Recording list
-    sleep 3
-    vncc key super-shift-g
-    sleep 1
-    vncslow type "/usr/libexec/sshd-keygen-wrapper"
-    sleep 1
-    vncc key enter             # accept Go-to suggestion
-    sleep 2
-    vncc key enter             # Open (adds pre-enabled, no password sheet)
-    sleep 3
-    granted "Screen Recording" && break
-    # typing may have mangled (autocomplete) — close any dialog and retry
-    snap "sr-attempt$attempt"
-    vncc key esc; sleep 1; vncc key esc; sleep 1
-  done
-  granted "Screen Recording" || { snap sr-fail; echo "consent: SR add failed (artifacts/consent-sr-fail.png)" >&2; exit 1; }
-fi
+# --- B. Screen Recording -------------------------------------------
+# The switch of an app that the "+" adds is on. The Accessibility grant lets the AX
+# walker say where the "+" is.
+for attempt in 1 2 3; do
+  granted "Screen Recording" && break
+  open_pane Privacy_ScreenCapture || true
+  read -r x y w h < <(sshvm '/Users/admin/capsule-helpers/capsule-ax-dump "System Settings"' \
+    | sed -nE 's/.*AXButton desc="Add" at \(([0-9]+),([0-9]+)\) ([0-9]+)x([0-9]+)$/\1 \2 \3 \4/p' | head -1) \
+    && click_at $((x + w / 2)) $((y + h / 2)) && choose_wrapper && sleep 3
+  granted "Screen Recording" || snap "sr-attempt$attempt"
+done
+granted "Screen Recording" || { echo "consent: no Screen Recording grant (artifacts/consent-sr-attempt*.png)" >&2; exit 1; }
 echo "consent: Screen Recording granted (ssh context)"
 
-# --- D. verify, tidy, snapshot -------------------------------------
+# --- C. verify, tidy, snapshot -------------------------------------
 # Quit the consent UI. `osascript -e 'quit app …'` from an SSH session
 # needs its own Automation grant, so the quit silently no-opped
 # (2026-08-03); the match covers the whole bundle, its agent included.

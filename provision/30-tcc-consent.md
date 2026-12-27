@@ -14,20 +14,28 @@ host is the opposite — always ask).
 
 **The core grants are automated**: `bake.sh` runs
 [`30-consent-core.sh`](30-consent-core.sh) (ssh-context AX + Screen
-Recording via `sshd-keygen-wrapper`, state-verified after every click).
+Recording via `sshd-keygen-wrapper`, each grant read back over SSH).
 The steps below are what `30-consent-core.sh` automates.
 
 ## Do this once, on the base VM, BEFORE snapshotting
 
 1. Boot the base headless with VNC: `tart run <base> --no-graphics
-   --vnc-experimental` (prints `vnc://:PASSWORD@127.0.0.1:PORT`).
+   --vnc-experimental` (prints `vnc://:PASSWORD@127.0.0.1:PORT`). Its
+   pictures of a macOS 27 guest are broken; take them from the guest's
+   Screen Sharing (docs/design.md §The consent panes of macOS 27).
 2. **ssh-context grants (covers peekaboo + click and any ssh-run tool)**:
-   run one failing AX call over SSH (e.g. `peekaboo see`) — macOS
-   auto-registers `/usr/libexec/sshd-keygen-wrapper` in the
-   Accessibility list; toggle it ON over VNC (password sheet → type
-   `admin`). For **Screen Recording** add the same binary by hand:
-   `+` → ⌘⇧G → type `/usr/libexec/sshd-keygen-wrapper` → Enter ×2 — it
-   lands pre-enabled with no password prompt.
+   open the Accessibility pane of Privacy & Security.
+   - **macOS 27** calls it "System & App Protection Override": `+` →
+     "Choose App…" → ⌘⇧G → type `/usr/libexec/sshd-keygen-wrapper` →
+     Enter ×2 → "Override System Protections" → OK on each of the five
+     warnings → "Allow System & App Protection Override" → password
+     sheet → type `admin`.
+   - **macOS 26** lists `sshd-keygen-wrapper` after one failing AX call
+     over SSH (e.g. `peekaboo see`): toggle it ON → password sheet →
+     type `admin`.
+
+   For **Screen Recording** add the same binary: `+` → the password, if
+   it is asked for → ⌘⇧G → type the path → Enter ×2. It lands enabled.
 3. Verify with `peekaboo permissions status --all-sources` (everything
    Granted), then `tart stop` → this becomes the reusable base.
 
@@ -41,7 +49,8 @@ is covered by the ssh-context grant even when it is signed ad-hoc
   rebuild: they belong to `sshd-keygen-wrapper`, live on disk, and have
   no periodic re-prompt. Human-zero **forever**.
 - **Screen Recording** re-confirms on a macOS Sequoia/Tahoe ~monthly
-  cadence that only MDM suppresses → re-bake monthly, OR run the
+  cadence that only MDM suppresses (not observed yet on macOS 27, whose
+  first image is of 2026-12-27) → re-bake monthly, OR run the
   **AX-only** verification tier (`capsule-ax-dump` plus the app's own
   log), which needs no Screen Recording at all. Default acceptance to
   the AX tier.

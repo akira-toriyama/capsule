@@ -50,12 +50,12 @@ exactly "recipe **and** image from one repo": `tart pull vanilla →
 packer build (bakes) → tart push (distributes) → tart delete`. The HCL
 is the reviewable input; the image is the cached output.
 
-capsule keeps the **recipe in git** and treats the **~27 GB image as a
+capsule keeps the **recipe in git** and treats the **~30 GB image as a
 disposable local cache** (`tart export` → `.tvm`), not a git artifact
 and not a default registry push, because:
 
 - `tart push` has **no layer reuse** (`cirruslabs/tart#771`,
-  closed-not-planned) → every re-bake re-uploads ~27 GB.
+  closed-not-planned) → every re-bake re-uploads the whole image.
 - Copy-on-write `tart clone` makes local re-clone ~free → the daily loop
   never needs a pulled image.
 - GitHub-hosted CI **cannot bake** (below), so an auto-published image
@@ -163,10 +163,8 @@ missed it.
   default) — a naive clone could silently evict your other VMs,
   including `capsule-base` itself. Always set `TART_NO_AUTO_PRUNE=1` in
   the loop.
-- The vanilla tahoe base is ~27 GB (local manifest). What is actually
-  cached drifts: as of 2026-08-03 only
-  `ghcr.io/cirruslabs/macos-tahoe-vanilla:latest` is, and `make bake`
-  pulls it if absent — read `tart list` rather than trusting this line.
+- The vanilla tahoe base is ~27 GB (local manifest). `make bake` pulls the
+  vanilla image of its guest if it is absent; `tart list` says what is cached.
 
 ## Bring-up sequence (risk-gated)
 
@@ -312,6 +310,46 @@ left as tribal knowledge):
    near-white whether on or off, so it cannot be its own probe —
    readiness must be read from the icon, and success from
    `peekaboo permissions status`, never from the pixels.
+
+### The consent panes of macOS 27 (t-66tn, 2026-12-27)
+
+**The grants of a macOS 27 image are the same two rows of the TCC database as on
+macOS 26: `kTCCServiceAccessibility` and `kTCCServiceScreenCapture` for
+`/usr/libexec/sshd-keygen-wrapper`. SIP stays on.** The way to the first one is
+new. Read in a guest with macOS 27.3 (26C62), baked from
+`macos-golden-gate-vanilla:27.3` with tart 2.30.6 on a host with macOS 27.3.1:
+
+- **The Accessibility pane is called "System & App Protection Override".** Its
+  list stays empty after a failed AX request, and no picture taken after one
+  shows an alert. The "+" opens a menu with "Choose App…" and the clients that
+  asked before. For the wrapper, a sheet offers "Choose Apps", which grants single
+  apps, and "Override System Protections". The second one opens a list of five
+  warnings, each with an OK of its own, and then asks for the password.
+- **Wheel events over VNC did not scroll that list.** A drag of its scroller did.
+- **The pictures of `tart run --vnc-experimental` are broken.** They show the upper
+  half of the screen at twice its size, in wrong colours. The guest's display has
+  extended dynamic range (`NSScreen` reports a maximum of 5.0), and the values
+  that arrive look like half-precision floats, so the likely cause is a
+  framebuffer of 8 bytes a pixel that the VNC server reads as 4.
+- **That server can drop a move, or scale it for a display of 1280x720.** A move to
+  (406,257) left the pointer at (325,274), and a click there selected Bluetooth in
+  the sidebar. It happened in some connections and not in others; after a picture
+  from the same server, the next move landed.
+- **The password is asked for once in the life of System Settings.** A new process
+  asks for it again at the "+" of the Screen Recording pane.
+- **The guest's own Screen Sharing gives good pictures**, on port 5900 with the
+  account of the image. It took no pointer event from `vncdotool`. A connection
+  that follows the last one within seconds can end without a picture.
+
+- **A login can bring back a Finder window on Utilities**, once in five bakes. It
+  covered System Settings, and it is white at the same points. Finder comes back
+  without the window after `pkill -x Finder`.
+
+So `provision/30-consent-core.sh` sends its clicks and keys to tart's server and
+reads its pictures from Screen Sharing. Before each click it reads in the guest
+where the pointer is. The steps of the Accessibility pane are there once for each
+macOS (`ask_26`, `ask_27`). A bake takes about 8 minutes, 40 seconds of them in
+packer.
 
 ## Verify loop — `make verify` closes the circle (2026-08-03)
 
