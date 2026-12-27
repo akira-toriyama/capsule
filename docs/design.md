@@ -778,13 +778,15 @@ added five:
   drop off the panel (4 of 4) and when the panel was shown under a resting
   pointer (3 of 3). In facet, drops under the tree followed by two moves
   onto rows: `main` 7c8febf logged `tree hover` for 0 of 10 moves (5 drops),
-  the published v9.0.1 for 0 of 6 (3 drops), and facet#548 for 10 of 10 (5
-  drops). facet#548 covers the pointer with a small clear window for 50 ms
-  at the end of another app's drag, which makes the window server send the
+  the published v9.0.1 for 0 of 6 (3 drops), and facet#548 for 16 of 16 (8
+  drops, 2026-12-27). facet#548 covers the panel with a clear window for 50
+  ms at the end of another app's drag, which makes the window server send the
   missing event. Step 4 used to drag red-1 onto blue-1 wherever they were:
   the drop ended under the tree only when red-1 was the right-hand tile, and
   step 6 failed in those runs. It now drags the right-hand tile onto the
-  left-hand one, whose centre the tree covers.
+  left-hand one, whose centre the tree covers. It lets go with the pointer at
+  rest, so it would not see a cover that works only then: 8x8 at the pointer
+  did, and lost the hover after 10 of 12 bare-app drops let go on the move.
 - **A single synthetic move inside a panel of an inactive app can go to the
   active app, so step 6 moves up to three times inside the row.** In the
   bare app above, with nothing wrong and the pointer already in the panel,
