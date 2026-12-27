@@ -792,9 +792,12 @@ backdrop() {
 # the screen. One click on Allow answers it for the rest of the clone's life
 # (docs/design.md §Pixels and motion as a gate). At a load average of 135 on the
 # host it came more than 73 s after the capture, once the driver had gone on
-# without it, and it took the front from Calculator (2026-12-23).
+# without it, and it took the front from Calculator (2026-12-23). macOS 27.3
+# asks nothing: 5 clones waited 90 s each for it, one of them after a capture by
+# the app itself, and no later picture shows it (2026-12-27).
 answer_capture_alert() {
   local x y
+  [[ "$GUEST" = "macOS 26."* ]] || return 0
   ax_wait UserNotificationCenter capture-alert 45 'title="Allow"' || {
     say "lab: no capture alert within 90 s of the first capture"
     return 0
