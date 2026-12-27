@@ -97,8 +97,8 @@ need swiftc "the helpers on the share are compiled on the host each run (Xcode o
 tart get "$BASE" >/dev/null || {
   echo "verify: base image '$BASE' not in the local tart store — two routes" >&2
   echo "        (docs/design.md §Bootstrapping):" >&2
-  echo "        make bake    # human-zero, self-contained: packer + vncdotool," >&2
-  echo "                     # ~4 min after the one-time ~27 GB vanilla pull" >&2
+  echo "        make bake    # human-zero, self-contained: packer + vncdotool, after" >&2
+  echo "                     # the one-time pull of ~30 GB. MACOS=26 for that guest" >&2
   echo "        make import  # peer Mac ran 'make export': move the ~19 GiB .tvm" >&2
   echo "                     # AND its ~/.tart/capsule-ssh/ (image trusts only its baker)" >&2
   exit 3; }
@@ -605,9 +605,12 @@ window_server() {
   fi
 }
 
-# front_app — the frontmost app's name, or empty.
+# front_app — the frontmost app's name, or empty. macOS 26 answers
+# `"LSDisplayName"="Finder"`, and macOS 27 `"Finder" ASN:0x0-0x11011: (in front)`
+# with more lines after it.
 front_app() {
-  vmsh 'lsappinfo info -only name "$(lsappinfo front)"' 2>/dev/null | sed -E 's/.*="?([^"]*)"?$/\1/'
+  vmsh 'lsappinfo info -only name "$(lsappinfo front)"' 2>/dev/null \
+    | sed -nE 's/^"LSDisplayName"="(.*)"$/\1/p; s/^"(.*)" ASN:.*/\1/p'
 }
 in_front() { [ "$(front_app)" = "$1" ]; } # <name>
 
