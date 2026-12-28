@@ -5,7 +5,7 @@
 //
 //   usage: capsule-watch pixels <pid> <seconds> <x,y>…
 //          capsule-watch frames <pid> <target-pid> <seconds>
-//          capsule-watch film <seconds> <x,y,w,h> <prefix> <marks-file> <mark>+<ms>…
+//          capsule-watch film <seconds> <x,y,w,h> <prefix> <marks-file> [box=<x,y,w,h>] <mark>+<ms>…
 //
 // pixels — record the display with ONLY the windows of <pid> on it, on
 //   black, so what other apps show never reaches a sample. One line per
@@ -25,6 +25,16 @@
 //   <prefix>-<mark><ms>.png, with a line that names the file, its size in
 //   pixels, the display's scale and the age of the frame. It ends after the
 //   last pick; a pick that has not come within <seconds> is an error.
+//
+//   With box=<x,y,w,h>, in pixels of the film, it also looks for something that
+//   comes there and leaves, and adds two marks: `drawn` is the first frame whose
+//   box differs from the first frame of the film, and `bare` the first one
+//   after that whose box does not. The film then lasts until `bare`. A pick may
+//   be before it: `bare-400`. For each mark a line says when it was, in ms after
+//   the mark `up`, and for how much of that time the guest was paused:
+//     box drawn <ms> ms after up, the guest paused for <ms> ms of them
+//   `box not drawn …` after `drawnWithin` and `box not bare …` after `bareWithin`
+//   are answers, not errors, and the picks of a mark that never was get no file.
 //
 // All three print `ready` once they are looking and `end <lines>` at the end
 // (pixels and frames: when <seconds> are over), so a reader can tell a quiet
@@ -47,7 +57,7 @@ func die(_ code: Int32, _ message: String) -> Never {
 let args = CommandLine.arguments
 guard args.count >= 5 else {
     die(2, "usage: capsule-watch pixels <pid> <seconds> <x,y>… | frames <pid> <target-pid> <seconds>"
-        + " | film <seconds> <x,y,w,h> <prefix> <marks-file> <mark>+<ms>…")
+        + " | film <seconds> <x,y,w,h> <prefix> <marks-file> [box=<x,y,w,h>] <mark>+<ms>…")
 }
 /// The process that `pixels` and `frames` look at.
 func watchedPid() -> pid_t {
@@ -166,19 +176,71 @@ func watchFrames(pid: pid_t, target: pid_t, seconds: Double) {
 
 // MARK: - film
 
+let drawnWithin = 5.0, bareWithin = 10.0   // s after `up` and after `drawn`
+
 struct Pick {
     let mark: String, ms: Double
     init?(_ arg: String) {
-        guard let plus = arg.lastIndex(of: "+"), plus != arg.startIndex,
-              let ms = Double(arg[arg.index(after: plus)...]), ms >= 0 else { return nil }
-        (mark, self.ms) = (String(arg[..<plus]), ms)
+        guard let sign = arg.lastIndex(where: { "+-".contains($0) }), sign != arg.startIndex,
+              let ms = Double(arg[sign...]) else { return nil }
+        (mark, self.ms) = (String(arg[..<sign]), ms)
+        guard ms >= 0 || mark == "bare" else { return nil }   // the other marks end no film
+    }
+    var name: String { "\(mark)\(Int(ms))" }
+}
+
+/// When the guest was paused. A loaded host runs the guest's CPUs late, and every
+/// process in it waits. A thread that only sleeps shows that: it wakes late.
+final class Pauses: @unchecked Sendable {
+    private let lock = NSLock()
+    private var naps: [(start: Double, late: Double)] = []
+
+    init() {
+        let thread = Thread { [self] in
+            while true {
+                let start = Date().timeIntervalSince1970
+                usleep(5_000)
+                let late = Date().timeIntervalSince1970 - start - 0.005
+                // An idle guest oversleeps by a few ms.
+                if late > 0.02 { lock.withLock { naps.append((start, late)) } }
+            }
+        }
+        thread.qualityOfService = .userInteractive
+        thread.start()
+    }
+
+    func between(_ from: Double, _ to: Double) -> Double {
+        lock.withLock { naps }.reduce(0) { sum, nap in
+            sum + max(0, min(to, nap.start + nap.late) - max(from, nap.start))
+        }
     }
 }
 
 /// The frames of a region, each kept only if it differs from the one before.
 final class Reel: NSObject, SCStreamOutput, SCStreamDelegate {
-    struct Frame { let time: Double, width: Int, height: Int, bgra: Data }
+    struct Frame { let time: Double, width: Int, height: Int, bgra: Data, boxDiffers: Bool }
     private(set) var frames: [Frame] = []
+    private let box: CGRect?
+    init(box: CGRect?) { self.box = box }
+
+    /// Whether a channel of a pixel of the box is off by more than the noise of
+    /// helpers/pixels.py.
+    private func boxDiffers(_ bgra: Data, width: Int, height: Int) -> Bool {
+        guard let box = box?.intersection(CGRect(x: 0, y: 0, width: width, height: height)),
+              !box.isEmpty, let first = frames.first else { return false }
+        return bgra.withUnsafeBytes { now in
+            first.bgra.withUnsafeBytes { before in
+                for y in Int(box.minY)..<Int(box.maxY) {
+                    for x in Int(box.minX)..<Int(box.maxX) {
+                        let at = (y * width + x) * 4
+                        for channel in at..<(at + 3)
+                        where abs(Int(now[channel]) - Int(before[channel])) > 16 { return true }
+                    }
+                }
+                return false
+            }
+        }
+    }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer,
                 of type: SCStreamOutputType) {
@@ -199,7 +261,8 @@ final class Reel: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         if let last = frames.last, last.bgra == bgra { return }
         frames.append(Frame(time: buffer.presentationTimeStamp.seconds + wallOffset,
-                            width: width, height: height, bgra: bgra))
+                            width: width, height: height, bgra: bgra,
+                            boxDiffers: boxDiffers(bgra, width: width, height: height)))
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
@@ -224,7 +287,7 @@ func writePNG(_ frame: Reel.Frame, scale: Double, to path: String) {
 }
 
 func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
-          picks: [Pick]) async throws {
+          box: CGRect?, picks: [Pick]) async throws {
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
     guard let display = content.displays.first else { die(1, "no display to capture") }
     let filter = SCContentFilter(display: display, excludingWindows: [])
@@ -238,7 +301,7 @@ func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
     config.showsCursor = false
     config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
     config.queueDepth = 8
-    let reel = Reel()
+    let reel = Reel(box: box), pauses = Pauses()
     let queue = DispatchQueue(label: "capsule-watch")
     let stream = SCStream(filter: filter, configuration: config, delegate: reel)
     try stream.addStreamOutput(reel, type: .screen, sampleHandlerQueue: queue)
@@ -252,6 +315,12 @@ func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
     print("ready")
 
     var times: [String: Double] = [:]
+    var answer: [String] = [], answered = box == nil
+    func note(_ what: String, until end: Double) {
+        guard let up = times["up"] else { return }
+        answer.append(String(format: "box \(what) %.0f ms after up, the guest paused for %.0f ms of them",
+                             (end - up) * 1000, pauses.between(up, end) * 1000))
+    }
     while true {
         for line in ((try? String(contentsOfFile: marksPath, encoding: .utf8)) ?? "").split(separator: "\n") {
             let words = line.split(separator: " ")
@@ -260,28 +329,48 @@ func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
             }
         }
         let now = Date().timeIntervalSince1970
-        let due = picks.map { p in times[p.mark].map { $0 + p.ms / 1000 } ?? .infinity }.max() ?? now
-        if now > due + 0.1 { break }   // a frame is delivered a little after it was shown
+        if !answered, let up = times["up"] {
+            let seen = queue.sync { reel.frames.map { (time: $0.time, differs: $0.boxDiffers) } }
+            if let drawn = seen.first(where: { $0.differs })?.time {
+                let bare = seen.first { $0.time > drawn && !$0.differs }?.time
+                (times["drawn"], times["bare"]) = (drawn, bare)
+                if bare != nil || now > drawn + bareWithin {
+                    note("drawn", until: drawn)
+                    note(bare == nil ? "not bare" : "bare", until: bare ?? now)
+                    answered = true
+                }
+            } else if now > up + drawnWithin {
+                note("not drawn", until: now)
+                answered = true
+            }
+        }
+        // Once the box has answered, a mark that has not come never will.
+        let due = picks.compactMap { p in
+            times[p.mark].map { $0 + p.ms / 1000 } ?? (box != nil && answered ? nil : .infinity)
+        }.max() ?? now
+        // A frame is delivered a little after it was shown.
+        if answered, now > due + 0.1 { break }
         guard now < limit else {
             let late = picks.filter { (times[$0.mark] ?? .infinity) + $0.ms / 1000 > now }
-            die(1, "no " + late.map { "\($0.mark)+\(Int($0.ms))" }.joined(separator: ", ")
-                + " within \(seconds) s")
+            die(1, "no " + late.map(\.name).joined(separator: ", ") + " within \(seconds) s")
         }
         try await Task.sleep(nanoseconds: 20_000_000)
     }
     try await stream.stopCapture()
     let frames = queue.sync { reel.frames }
     for p in picks {
-        let due = times[p.mark]! + p.ms / 1000
+        guard let mark = times[p.mark] else { continue }
+        let due = mark + p.ms / 1000
         guard let frame = frames.last(where: { $0.time <= due }) else {
-            die(1, "\(p.mark)+\(Int(p.ms)) is before the first frame")
+            die(1, "\(p.name) is before the first frame")
         }
-        let path = "\(prefix)-\(p.mark)\(Int(p.ms)).png"
+        let path = "\(prefix)-\(p.name).png"
         writePNG(frame, scale: scale, to: path)
         print(String(format: "%@ %dx%d px, scale %g, drawn %.0f ms before the pick",
                      (path as NSString).lastPathComponent, frame.width, frame.height, scale,
                      (due - frame.time) * 1000))
     }
+    answer.forEach { print($0) }
     print("end \(frames.count)")
 }
 
@@ -311,17 +400,22 @@ case "frames":
     watchFrames(pid: watchedPid(), target: target, seconds: seconds)
 case "film":
     let r = args[3].split(separator: ",").compactMap { Double($0) }
-    guard let seconds = Double(args[2]), r.count == 4, args.count > 6 else {
-        die(2, "film takes <seconds> <x,y,w,h> <prefix> <marks-file> <mark>+<ms>…")
+    let box = args.dropFirst(6).first.flatMap { $0.hasPrefix("box=") ? $0.dropFirst(4) : nil }
+        .map { $0.split(separator: ",").compactMap { Double($0) } }
+    let wanted = args.dropFirst(box == nil ? 6 : 7)
+    guard let seconds = Double(args[2]), r.count == 4, box == nil || box?.count == 4, !wanted.isEmpty else {
+        die(2, "film takes <seconds> <x,y,w,h> <prefix> <marks-file> [box=<x,y,w,h>] <mark>+<ms>…")
     }
-    let picks = args.dropFirst(6).map { arg -> Pick in
+    let picks = wanted.map { arg -> Pick in
         guard let pick = Pick(arg) else { die(2, "not a pick: \(arg)") }
         return pick
     }
     Task {
         do {
             try await film(seconds: seconds, region: CGRect(x: r[0], y: r[1], width: r[2], height: r[3]),
-                           prefix: args[4], marksPath: args[5], picks: picks)
+                           prefix: args[4], marksPath: args[5],
+                           box: box.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) },
+                           picks: picks)
         } catch { die(1, "no capture: \(error.localizedDescription)") }
         exit(0)
     }
