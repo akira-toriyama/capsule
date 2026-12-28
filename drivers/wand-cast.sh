@@ -70,8 +70,8 @@ first_stroke() {
   fail "lab: TextEdit answered AX in none of the first three strokes (see $ART/app.log)"
 }
 
-# look <name> <tables> <stroke> <pattern|-> <hold-seconds> <mark>+<ms>… — save
-# the fixture plus <tables>, draw the stroke and film it.
+# look <name> <tables> <stroke> <pattern|-> <hold-seconds> [box=<x,y,w,h>] <mark>+<ms>…
+# — save the fixture plus <tables>, draw the stroke and film it.
 #
 # wand can stand still for half a second in the middle of a stroke, and a film
 # of that shows another moment than its names say. So a hold whose picture is
@@ -97,25 +97,52 @@ OVERLAY_PARTS='296,165,9,60 the trail
 387,212,74,14 "Close tab" on the right card
 364,235,98,14 "Close window" on the right card
 182,224,82,14 "Reopen tab" on the left card'
+OVERLAY=182,100,280,149   # around all of them
 
-# overlay_parts — with the button down, each part covers the white window but
+# overlay_parts — film the overlay on its defaults in a stroke down until it has
+# left, and judge it. With the button down, each part covers the white window but
 # for the letters of a name, the sides of the trail and the icon in the badge.
-# After the release the window is bare again (docs/design.md §Films of a gesture).
+# 1500 ms after the release the window is bare again (docs/design.md §Films of a
+# gesture).
+#
+# As in fire_effect, a loaded Mac may have paused the guest, and only then is a
+# take repeated. An overlay that left later passes if the pauses explain it: it
+# left within 800 ms without them. wand takes 440 ms, and in 25 takes at load
+# averages of 25 to 129 at most 545 ms were left without the pauses. Taking them off
+# the 1500 ms is not enough: a pause while wand waits for a timer delays nothing, so
+# a wand that was 1500 ms late passed with 747 ms of them (t-wrzg, 2026-12-29).
 overlay_parts() {
-  local box what held left shares="" wrong=""
-  while read -r box what; do
-    held="$(pixels share "$ART/cast-down-hold600.png" FFFFFF "$box")" \
-      && left="$(pixels share "$ART/cast-down-up1500.png" FFFFFF "$box")" \
-      || { wrong="its pictures cannot be read, "; break; }
-    shares+="$held "
-    [ "$held" -ge 5 ] && [ "$held" -le 80 ] || wrong+="$what is not there with the button down ($held% white), "
-    [ "$left" = 100 ] || wrong+="$what has not left ($left% white), "
-  done <<<"$OVERLAY_PARTS"
-  if [ -z "$wrong" ]; then
-    say "the trail, the badge and the names on the cards were there with the button down (${shares% }% white), and left"
-  else
-    fail "the overlay of a stroke down: ${wrong%, } (5-80% with the button down, 100% after it; see $ART/cast-down-*.png)"
-  fi
+  local take box what held left after gone paused shares wrong film="$ART/cast-down.film"
+  for take in 1 2 3; do
+    look cast-down "" "$DOWN" D 0.8 "box=$OVERLAY" hold+600 up+1500 bare+0 || return 1
+    shares="" wrong="" after=up1500
+    # The last line of the box spans the whole time from the release.
+    read -r gone paused < <(sed -nE 's/^box .* (-?[0-9]+) ms after up, the guest paused for ([0-9]+) ms .*/\1 \2/p' "$film" | tail -1) || true
+    if grep -q '^box not bare' "$film"; then
+      wrong="the window under it is not bare again, "
+    elif grep -q '^box bare' "$film" && [ "$gone" -gt 1500 ]; then
+      if [ $((gone - paused)) -le 800 ]; then
+        after=bare0
+      else
+        wrong="it left $gone ms after the release, and the guest was paused for $paused of them, "
+      fi
+    fi
+    while read -r box what; do
+      held="$(pixels share "$ART/cast-down-hold600.png" FFFFFF "$box")" \
+        && left="$(pixels share "$ART/cast-down-$after.png" FFFFFF "$box")" \
+        || { wrong="its pictures cannot be read, "; break; }
+      shares+="$held "
+      [ "$held" -ge 5 ] && [ "$held" -le 80 ] || wrong+="$what is not there with the button down ($held% white), "
+      [ "$left" = 100 ] || wrong+="$what has not left ($left% white), "
+    done <<<"$OVERLAY_PARTS"
+    [ -n "$wrong" ] || {
+      say "the trail, the badge and the names on the cards were there with the button down (${shares% }% white), and left $gone ms after the release"
+      return 0
+    }
+    [ "${paused:-0}" -gt 0 ] || break
+    say "cast-down: take $take, with the guest paused for $paused ms: ${wrong%, }"
+  done
+  fail "the overlay of a stroke down: ${wrong%, } (5-80% with the button down, 100% at 1500 ms after it; see $film, $ART/cast-down-*.png)"
 }
 
 # changed_at_end <picture> <picture> — how many pixels of AT_END differ between
@@ -187,7 +214,7 @@ drive() {
   # --- the overlay on its defaults ------------------------------------------
   # Down shows the firing card and the two direction cards. Down-right is held
   # until it has settled, then released: the trail straightens, holds, fades.
-  look cast-down "" "$DOWN" D 0.8 hold+600 up+1500
+  overlay_parts
   look cast-down-right "" "$DOWN_RIGHT" DR 0.8 hold+600 up+100 up+330 up+900
   look cast-no-match $'[cast.overlay.no-match]\nkind = "game-over"' "$CORNER $FROM" - 0.7 hold+600
 
@@ -234,7 +261,6 @@ drive() {
     printf '%s' "$EXPECTED" >"$ART/fired-expected.txt"
     fail "the drags did not fire the rules they draw (see $ART/fired.txt against $ART/fired-expected.txt, $ART/app.log)"
   fi
-  overlay_parts
   say "$(find "$ART" -name 'cast-*.png' -o -name 'fire-*.png' | grep -c .) pictures: $(sed -nE 's/.*\.png ([0-9]+x[0-9]+ px, scale [0-9.]+),.*/\1/p' "$ART/cast-down.film" | head -1)"
 
   return 0
