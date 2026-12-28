@@ -2,7 +2,7 @@
 //
 // WHY THIS EXISTS: the drivers aim by the frame of an element and wait for
 // labels, in SwiftUI and AppKit, on panels too. peekaboo 4.11.1's `see --tree`
-// prints no frames, and `see --app` skips a window with a layer != 0. It began
+// prints no frames, and lists none of the rows of wand's open tome. This began
 // on 2026-08-04, when peekaboo 3.9.4's `inspect-ui` saw facet's SwiftUI tree as
 // one childless element; that no longer reproduces (docs/design.md §Adding an
 // app).

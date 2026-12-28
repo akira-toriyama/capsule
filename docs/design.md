@@ -143,7 +143,8 @@ missed it.
     that calls them fits one image only. The helpers ride the share.
   - **4.11.1 gives up on a loaded host.** `window set-bounds --app TextEdit`
     ended after 6 s with "Application inventory was unavailable while resolving
-    'TextEdit'", in a macOS 27.3 clone at a load average of about 80 on the host.
+    'TextEdit'", in a macOS 27.3 clone at a load average of about 150 on the
+    host. In three clones at a load average of 20 to 60 it took 1-7 s and worked.
 - `winlist.swift` is **obsolete**: `peekaboo window list --pid <pid> --json`
   reports per-window bounds by pid. Dropped (not carried here).
 
@@ -632,8 +633,9 @@ What did NOT generalize — found by this run, fixed in capsule:
   *(It no longer reproduces: with facet e1c9ed8 in a macOS 27.3 guest, 3.9.4's
   `inspect-ui` and 4.11.1's `see --tree --no-screenshot` both list the two
   workspace headings, 2026-12-29. What changed is not known. The walker stays:
-  4.11.1's tree has no frames, which the drivers aim by, and it said "AX tree
-  incomplete".)*
+  with wand's tome open, 4.11.1's tree of wand has 2 elements and none of the
+  rows, in macOS 27.3 and 26.5, where `capsule-ax-dump` lists 40; and it prints
+  no frames, which the drivers aim by.)*
 - **An app whose GUI is custom-drawn has no AX tier at all.** facet
   `main`'s AppKit tree is a single `draw()`-everything NSView: zero
   row elements under ANY walker. The profile therefore pins
@@ -1399,7 +1401,8 @@ average of 26 to 78 on the host:
 `permissions status` is the only peekaboo command of the loop today. The daemon that
 it starts without the variable exits with "Bridge socket is already owned by another
 host" (`~/.peekaboo/daemon.log` in the clone). Why is not known, so the variable
-stays.
+stays. 4.11.1 has a daemon too, but none ran 15 s after a `window list` without the
+variable, in one clone each of macOS 27.3 and 26.5 (2026-12-29).
 
 ### A window drag on macOS 27 (glance, t-66tn, 2026-12-28)
 
