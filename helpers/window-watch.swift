@@ -182,6 +182,10 @@ let drawnWithin = 5.0, bareWithin = 10.0   // s after `up` and after `drawn`
 /// 0.49 s (t-asq0, 2026-12-29).
 let deliveredWithin = 1.0
 
+/// What to do when no stream sends anything, not even that nothing changed.
+let noStream = ": macOS sends no capture stream anything in this clone, and a new stream does not help."
+    + " `screencapture -x -R<x,y,w,h> <file>.png` still takes pictures there; a new clone films again"
+
 struct Pick {
     let mark: String, ms: Double
     init?(_ arg: String) {
@@ -227,6 +231,8 @@ final class Reel: NSObject, SCStreamOutput, SCStreamDelegate {
     /// When the newest frame was drawn, kept or not. Frames come in order, so every
     /// earlier one is here.
     private(set) var newest = 0.0
+    /// Whether the stream sent anything: it says 30 times a second that nothing changed.
+    private(set) var alive = false
     private let box: CGRect?
     init(box: CGRect?) { self.box = box }
 
@@ -251,6 +257,7 @@ final class Reel: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer,
                 of type: SCStreamOutputType) {
+        alive = true
         guard type == .screen,
               let info = CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]],
@@ -310,13 +317,31 @@ func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
     config.queueDepth = 8
     let reel = Reel(box: box), pauses = Pauses()
     let queue = DispatchQueue(label: "capsule-watch")
-    let stream = SCStream(filter: filter, configuration: config, delegate: reel)
-    try stream.addStreamOutput(reel, type: .screen, sampleHandlerQueue: queue)
-    try await stream.startCapture()
+    func start() async throws -> SCStream {
+        let stream = SCStream(filter: filter, configuration: config, delegate: reel)
+        try stream.addStreamOutput(reel, type: .screen, sampleHandlerQueue: queue)
+        try await stream.startCapture()
+        return stream
+    }
     let limit = Date().timeIntervalSince1970 + seconds
-    // The first frame is the state before anything the caller does.
+    var stream = try await start()
+    // The first frame is the state before anything the caller does. On a loaded
+    // guest ScreenCaptureKit can lose it on its way here ("Video sample buffer missing
+    // SCStreamUpdateFrameStatus attachment" in the log), and a screen that stands
+    // still sends no other one. So a stream without a frame is replaced, each time
+    // after twice the wait, since a slow one is not a lost one (t-xwxh, 2026-12-29).
+    var patience = 1.0, replaceAt = Date().timeIntervalSince1970 + patience
     while queue.sync(execute: { reel.frames.isEmpty }) {
-        guard Date().timeIntervalSince1970 < limit else { die(1, "no frame within \(seconds) s") }
+        let now = Date().timeIntervalSince1970
+        guard now < limit else {
+            die(1, "no frame within \(seconds) s" + (queue.sync { reel.alive } ? "" : noStream))
+        }
+        if now > replaceAt {
+            try? await stream.stopCapture()
+            stream = try await start()
+            patience *= 2
+            replaceAt = Date().timeIntervalSince1970 + patience
+        }
         try await Task.sleep(nanoseconds: 10_000_000)
     }
     print("ready")
