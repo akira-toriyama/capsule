@@ -285,7 +285,7 @@ echo "consent: Screen Recording granted (ssh context)"
 # bake's next stage) is what takes it out (t-sqky).
 sshvm 'pkill -f "System Settings.app/Contents" 2>/dev/null || true'
 sleep 3
-sshvm "$pb image --mode screen --path /tmp/consent-proof.png >/dev/null 2>&1" \
+sshvm "/usr/sbin/screencapture -x /tmp/consent-proof.png" \
   || { echo "consent: post-grant screenshot failed" >&2; exit 1; }
 sshvm 'rm -f /tmp/consent-proof.png; sudo shutdown -h now' 2>/dev/null || true
 

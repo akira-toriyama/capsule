@@ -63,10 +63,8 @@ list_and_delete() {
   sleep 2
 
   # AX tier (the human-zero-forever signal). ax_dump raw-walks the AX
-  # tree via capsule-ax-dump: peekaboo's `see --app` cannot target the
-  # tome (non-activating NSPanel, layer != 0, filtered out of its
-  # window pipeline), and its inspect-ui is blind to SwiftUI subtrees
-  # elsewhere in the family — one walker covers both.
+  # tree via capsule-ax-dump: the tome is a non-activating NSPanel (layer
+  # != 0), which peekaboo's `see --app` filters out.
   ax_dump Wand tome-ax || { fail "capsule-ax-dump Wand failed (see $ART/tome-ax.err)"; return 1; }
   assert_labels -i "$ART/tome-ax.txt" "tome panel is missing fixture rows" \
     '"Alpha"' '"Beta"' '"Sort"' '"Rows"' '"Cut"' '"Caption"' '"✓ Checked"' '"– Mixed"' '"Bell"' '"Lines"' || return 1

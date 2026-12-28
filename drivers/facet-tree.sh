@@ -25,9 +25,7 @@ drive() {
   # proves nothing: the AX assert does.
   #
   # AX tier (the human-zero-forever signal). ax_wait walks the raw AX
-  # tree via capsule-ax-dump — peekaboo's inspect-ui shows the SwiftUI
-  # tree as ONE opaque childless element (the reason the helper exists;
-  # see helpers/ax-dump.swift). The workspace rows surface as AXHeading
+  # tree via capsule-ax-dump. The workspace rows surface as AXHeading
   # desc="WORKSPACE · ALPHA" — the label is small-caps-styled, so the
   # asserts match case-insensitively rather than encoding the styling.
   summon_until "view --open tree" tree-ax 10 -i "Alpha" || {

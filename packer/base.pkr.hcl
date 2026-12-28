@@ -43,8 +43,7 @@ variable "peekaboo_dir" {
 }
 
 # Host path of the pre-compiled AX-tree walker (helpers/ax-dump.swift).
-# It replaces peekaboo for the AX tier: inspect-ui cannot descend
-# SwiftUI accessibility containers (measured 2026-08-04).
+# The AX tier runs on it, not on peekaboo (helpers/ax-dump.swift says why).
 variable "axdump_bin" {
   type = string
 }
@@ -102,7 +101,7 @@ build {
   }
 
   # A verification lab must never idle: a slept display serves the boot
-  # splash to `peekaboo image` while the session behind it is fully live
+  # splash to a capture while the session behind it is fully live
   # (measured 2026-08-03 — AX answered at t+10s, pixels at t+35s).
   provisioner "shell" {
     inline = ["sudo pmset -a displaysleep 0 disksleep 0 sleep 0"]

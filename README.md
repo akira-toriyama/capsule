@@ -23,7 +23,7 @@ disruption.**
 ```
 tart clone <base> <ephemeral>     # APFS copy-on-write — instant, ~0 disk
 tart run  --no-graphics --dir=capsule:~/.tart/capsule-stage/<x>:ro <ephemeral>
-  → drive with capsule-ax-dump (AX) + peekaboo (pixels) + capsule-click (middle-click)
+  → drive with capsule-ax-dump (AX) + capsule-click (pointer, keys) + screencapture (pixels)
   → screenshot / AX-read the result
 tart delete <ephemeral>           # reclaims only the delta
 ```
@@ -151,8 +151,9 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 |---|---|
 | `packer/base.pkr.hcl` | recipe that bakes the shared core into an image |
 | `provision/` | provision steps (a display of 1024×768 px at 1x, TCC bake-by-consent, a last login that leaves only Finder to reopen) |
-| `helpers/click.swift` | a click or a drag with any mouse button, a turn of the wheel, or a key with or without Command, via CGEvent, waiting until the window server takes each event — peekaboo has no middle button and drags with the left one only; `verify.sh` compiles it each run and ships it over the share |
-| `helpers/ax-dump.swift` | raw AX-tree walker — peekaboo's inspect-ui is blind to SwiftUI subtrees |
+| `helpers/click.swift` | a click, a double-click or a drag with any mouse button, a turn of the wheel, a key with or without Command, or a typed word, via CGEvent, waiting until the window server takes each event ([why not peekaboo](helpers/UPSTREAM.md)); `verify.sh` compiles it each run and ships it over the share |
+| `helpers/ax-dump.swift` | raw AX-tree walker: every window of an app, panels included, a line per element with its labels and its frame |
+| `helpers/window-place.swift` | puts an app's front window at a place and size, through AX; `verify.sh` compiles it each run and ships it over the share |
 | `helpers/window-watch.swift` | samples one app's own pixels up to 60 times a second, follows a window and its overlay through a drag, and films a region of the screen around marked moments; the profiles that use it compile it each run |
 | `helpers/virtual-display.m` | holds a second display at a chosen place in the guest, since `tart` gives a VM one display; `wand-displays` compiles it each run. Never run it on the host: it rearranges the displays there |
 | `helpers/pixels.py` | runs on the host: how much of a rectangle of a picture has a colour, and what differs between two pictures |
@@ -163,11 +164,11 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 
 ## Requirements
 
-Host: `tart` 2.30+ on an Apple-silicon Mac (macOS 15+), `peekaboo`
-(screenshots + permission checks), `yq` + `jq` (profiles and JSON are
+Host: `tart` 2.30+ on an Apple-silicon Mac (macOS 15+), `yq` + `jq` (profiles and JSON are
 parsed host-side so the guest stays toolchain-free), `swiftc` and `clang` (Xcode or
 the Command Line Tools; the helpers that ride the share are compiled each run).
-Baking additionally needs `packer`. Baking and the profiles with `vnc = true`,
+Baking additionally needs `packer`, and `peekaboo` in the version that `bake.sh` pins
+(`brew install openclaw/tap/peekaboo`), which it copies into the image. Baking and the profiles with `vnc = true`,
 whose keys go over VNC, or `reads-pictures = true`, whose pictures are read on
 the host, need `vncdotool` + `pillow` in a venv at
 `~/.tart/capsule-venv` (override with `CAPSULE_VNCDO`).

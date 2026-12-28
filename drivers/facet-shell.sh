@@ -253,9 +253,8 @@ drive() {
   # --- 3. the band ------------------------------------------------------------
   # 3a. drag the band of the PASSIVE panel: the first click must move it.
   local cx=$((px + pw / 2)) cy=$((py + 21)) dx=120 dy=90
-  pb drag --from-coords "$cx,$cy" --to-coords "$((cx + dx)),$((cy + dy))" \
-          --duration 900 --steps 30 >"$ART/band-drag.out" 2>&1 \
-    || say "lab: peekaboo drag returned non-zero (see $ART/band-drag.out)"
+  vm "$CLICK" drag left "$cx,$cy" "$((cx + dx)),$((cy + dy))" over=0.9 >"$ART/band-drag.out" 2>&1 \
+    || say "lab: capsule-click drag returned non-zero (see $ART/band-drag.out)"
   sleep 2
   ax_dump facet band-moved || { fail "AX dump after the band drag failed"; return 1; }
   local mx my mw mh
@@ -268,10 +267,7 @@ drive() {
   fi
   # 3b. double-click the band: back to the fixture's [tree] geometry.
   [ -n "$mh" ] || { mx=$px; my=$py; mw=$pw; }
-  # --foreground: with no --app / --pid target peekaboo refuses a background
-  # click ("Background click requires --app, --pid, --window-id …").
-  pb click --coords "$((mx + mw / 2)),$((my + 21))" --double --foreground >"$ART/band-dbl.out" 2>&1 \
-    || say "lab: peekaboo double-click returned non-zero (see $ART/band-dbl.out)"
+  lclick "$((mx + mw / 2))" "$((my + 21))" double
   sleep 2
   ax_dump facet band-reset || { fail "AX dump after the band double-click failed"; return 1; }
   if [ "$(panel_of "$ART/band-reset.txt")" = "$TREE_X $TREE_Y $TREE_W $TREE_H" ]; then
@@ -329,8 +325,8 @@ drive() {
   local commits i n f wide
   commits=$(app_log | grep -c 'rwdrag commit' || true)
   # Sample facet's windows from inside the guest until facet logs the
-  # commit. facet takes the drag seconds after peekaboo posted it (run 3),
-  # and the veil comes only once the cursor is over the target tile, then
+  # commit. facet can take the drag seconds after it was posted (run 3), and
+  # the veil comes only once the cursor is over the target tile, then
   # stays until the release (run 4, 2026-12-15: `rwdrag grab` :19,
   # `dndOverlay show` :25, release and commit :28). A host poll, one ssh
   # round trip and one dump a turn, read three times in those nine seconds
@@ -348,8 +344,7 @@ SAMPLER
   vmsh "nohup sh /tmp/capsule-dnd-sampler.sh >/dev/null 2>&1 </dev/null & echo started" >/dev/null
   # The drag itself in the background, slowly, so the overlay can be read
   # mid-drag.
-  vmsh "nohup env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false $PB drag \
-        --from-coords $fx,$fy --to-coords $tx,$ty --duration 7000 --steps 70 \
+  vmsh "nohup '$CLICK' drag left $fx,$fy $tx,$ty over=7 hold=0.5 \
         >/tmp/capsule-dnd.out 2>&1 </dev/null & echo started" >/dev/null
   for i in $(seq 1 40); do
     sleep 1

@@ -224,17 +224,17 @@ drive() {
   launch_and_wait "/Contents/MacOS/halo" "halo" "halo up" || return 1
   HALO_PID="$(vm pgrep -f '[/]Contents/MacOS/halo')"
   answer_capture_alert || return 1
-  pb window move --app Calculator --x 60 --y 300 >"$ART/place.out" 2>&1
-  pb window set-bounds --app TextEdit --x 420 --y 80 --width 480 --height 260 >>"$ART/place.out" 2>&1
+  vm "$PLACE" Calculator 60 300 >"$ART/place.out" 2>&1
+  vm "$PLACE" TextEdit 420 80 480 260 >>"$ART/place.out" 2>&1
   vmsh 'open -a TextEdit'
 
   # --- 1. hug ---------------------------------------------------------------
   hugged start "$EDIT_PID" || { app_log >"$ART/app.log"; fail "1. the ring never hugged TextEdit (see $ART/start.frames, $ART/app.log)"; return 1; }
   local x y w h lag
   read -r x y w h < <(rect_of start)
-  # The recording outlasts the drag: peekaboo exits before the last moves land.
-  follow drag "$EDIT_PID" 5 "PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false $PB drag \
-    --from-coords $((x + w / 2)),$((y + 14)) --to-coords $((x + w / 2 + 40)),$((y + 114)) --duration 1500 --steps 60 >/dev/null"
+  # The recording outlasts the drag: the window can still move after the release.
+  follow drag "$EDIT_PID" 5 "'$CLICK' drag left \
+    $((x + w / 2)),$((y + 14)) $((x + w / 2 + 40)),$((y + 114)) over=1.5 >/dev/null"
   # How long the ring took to reach each position the window had.
   lag="$(awk -v p="$GLOW_PAD" '
     NF != 9 || $2 == "-" { next }
@@ -254,7 +254,7 @@ drive() {
     fail "1a. the ring did not follow the drag: $moves positions, median $p50 ms, p95 $p95 ms (want 20+ and a median of 100 ms at most; 9999 = never; see $ART/drag.frames)"
   fi
   hugged dragged "$EDIT_PID" || fail "1b. the ring does not hug TextEdit after the drag (see $ART/dragged.frames)"
-  pb window set-bounds --app TextEdit --x 420 --y 80 --width 520 --height 300 >>"$ART/place.out" 2>&1
+  vm "$PLACE" TextEdit 420 80 520 300 >>"$ART/place.out" 2>&1
   if hugged resized "$EDIT_PID"; then
     say "1b. it hugs the window after the drag ($(rect_of dragged)) and after a resize ($(rect_of resized))"
   else

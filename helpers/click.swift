@@ -1,18 +1,23 @@
-// capsule-click — CGEvent click, drag, wheel and key poster. peekaboo has no
-// middle-click, and its drag is the left button only. wand opens its tome
-// on a middle-click and draws a cast with a right-button drag, so the wand
-// gates cannot be driven without this (upstream ask: helpers/UPSTREAM.md).
+// capsule-click — CGEvent click, drag, wheel and key poster: every click, drag
+// and key that a driver sends from inside the guest. Why it is not peekaboo:
+// helpers/UPSTREAM.md.
 //
-// usage: click <x> <y> [middle|right|left|move]
-//        click drag <middle|right|left> <x,y>… [hold=<seconds>]
+// usage: click <x> <y> [middle|right|left|double|move]
+//        click drag <middle|right|left> <x,y>… [over=<seconds>] [hold=<seconds>]
 //        click wheel <x> <y> <lines>
 //        click key <virtual-key-code> [cmd]
+//        click type <text>
 // Coords are CG GLOBAL (origin top-left, Y grows DOWN) — the same space
 // wand's event tap reads from `CGEvent.location`.
 //
+// double — two clicks of the left button, the second one as the second of a
+// double-click.
+//
 // drag — press at the first point, move through the others in 8 pt steps
-// (about 700 pt/s on an idle guest), stay on the last one for <seconds>
-// (0.04 without `hold`), release there. One point is a click that is held.
+// (about 700 pt/s on an idle guest), stay on the last one for `hold` seconds
+// (0.04 without it), release there. One point is a click that is held. With
+// `over`, the way from the first point to the last takes at least that many
+// seconds, in 60 steps: for a gate that reads the app while the drag runs.
 // It prints one line per phase, `<epoch seconds> down|turn|hold|up`, each at
 // the time the window server took that event (`turn`: every point between the
 // first and the last): the marks that `capsule-watch film` picks its frames by.
@@ -22,8 +27,11 @@
 //
 // key — press and release one key, as a USB code would arrive (53 is Esc, 13
 // is W). With `cmd`, Command goes down before it and comes up after it.
-// `peekaboo hotkey` leaves Command down in the window server's state, and
-// the next click is then a ⌘click (measured 2026-12-22, peekaboo 3.9.4).
+// `peekaboo hotkey` left Command down in the window server's state, and
+// the next click was then a ⌘click (measured 2026-12-22, peekaboo 3.9.4).
+//
+// type — the keys of <text> on a US keyboard, one after the other: the letters
+// a to z, with Shift for the capitals.
 //
 // Every event is posted, then WAITED FOR: the helper does not go on (or
 // exit) until the window server has taken it. The window server checks a
@@ -41,10 +49,11 @@ import Foundation
 func usage(_ problem: String) -> Never {
     FileHandle.standardError.write("""
         capsule-click: \(problem)
-        usage: click <x> <y> [middle|right|left|move]
-               click drag <middle|right|left> <x,y>… [hold=<seconds>]
+        usage: click <x> <y> [middle|right|left|double|move]
+               click drag <middle|right|left> <x,y>… [over=<seconds>] [hold=<seconds>]
                click wheel <x> <y> <lines>
                click key <virtual-key-code> [cmd]
+               click type <text>
 
         """.data(using: .utf8)!)
     exit(2)
@@ -74,10 +83,11 @@ struct Button {
 let src = CGEventSource(stateID: .hidSystemState)
 let takeTimeout = 10.0   // s; a starved guest took 0.33 s
 
-func post(_ type: CGEventType, _ button: Button?, at pt: CGPoint) {
+func post(_ type: CGEventType, _ button: Button?, at pt: CGPoint, clicks: Int64 = 1) {
     let e = CGEvent(mouseEventSource: src, mouseType: type,
                     mouseCursorPosition: pt, mouseButton: button?.cg ?? .left)
     e?.setIntegerValueField(.mouseEventButtonNumber, value: button?.number ?? 0)
+    if clicks > 1 { e?.setIntegerValueField(.mouseEventClickState, value: clicks) }
     post(e)
 }
 
@@ -139,11 +149,14 @@ func click(_ args: [String]) {
     let name = args.count > 2 ? args[2] : "middle"
     let pt = CGPoint(x: x, y: y)
     if name == "move" { return moveTo(pt) }
-    guard let button = Button(name) else { usage("unknown button \(name)") }
+    guard let button = Button(name == "double" ? "left" : name) else { usage("unknown button \(name)") }
     moveTo(pt)
-    post(button.down, button, at: pt)
-    usleep(40_000)
-    post(button.up, button, at: pt)
+    for n in 1...(name == "double" ? 2 : 1) {
+        if n > 1 { usleep(40_000) }
+        post(button.down, button, at: pt, clicks: Int64(n))
+        usleep(40_000)
+        post(button.up, button, at: pt, clicks: Int64(n))
+    }
 }
 
 func drag(_ args: [String]) {
@@ -151,10 +164,15 @@ func drag(_ args: [String]) {
         usage("a drag needs a button: middle, right or left")
     }
     var hold = 0.04
+    var over: Double?
     var points: [CGPoint] = []
     for arg in args.dropFirst() {
         if arg.hasPrefix("hold="), let s = Double(arg.dropFirst(5)), s >= 0 {
             hold = s
+            continue
+        }
+        if arg.hasPrefix("over="), let s = Double(arg.dropFirst(5)), s > 0 {
+            over = s
             continue
         }
         let xy = arg.split(separator: ",", omittingEmptySubsequences: false).map { Double($0) }
@@ -167,6 +185,10 @@ func drag(_ args: [String]) {
         fflush(stdout)
     }
 
+    func distance(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(b.x - a.x, b.y - a.y) }
+    let whole = max(1, zip(points, points.dropFirst()).map(distance).reduce(0, +))
+    let pause = over.map { UInt32($0 / 60 * 1_000_000) } ?? 8_000
+
     moveTo(at)
     post(button.down, button, at: at)
     mark("down")
@@ -174,12 +196,15 @@ func drag(_ args: [String]) {
     for (i, corner) in points.enumerated().dropFirst() {
         if i > 1 { mark("turn") }
         let from = at
-        let steps = max(1, Int((hypot(corner.x - from.x, corner.y - from.y) / 8).rounded(.up)))
+        let length = distance(from, corner)
+        let steps = max(1, Int((over == nil ? length / 8 : 60 * length / whole).rounded(.up)))
         for step in 1...steps {
             let t = Double(step) / Double(steps)
             at = CGPoint(x: from.x + (corner.x - from.x) * t, y: from.y + (corner.y - from.y) * t)
             post(button.dragged, button, at: at)
-            usleep(8_000)
+            // Between the events and not by the clock: a guest that stalls would get
+            // the late ones in one burst, and a window jump instead of a move.
+            usleep(pause)
         }
     }
     mark("hold")
@@ -200,21 +225,36 @@ func wheel(_ args: [String]) {
     }
 }
 
-func key(_ args: [String]) {
-    guard let code = args.first.flatMap(CGKeyCode.init), args.count == 1 || args[1...] == ["cmd"]
-    else { usage("a key needs <virtual-key-code> [cmd]") }
-    let command: CGKeyCode = 55
-    let flags: CGEventFlags = args.count == 2 ? .maskCommand : []
+/// One key, with a modifier's key held around it.
+func press(_ code: CGKeyCode, with modifier: (key: CGKeyCode, flag: CGEventFlags)? = nil) {
     func send(_ code: CGKeyCode, down: Bool, _ flags: CGEventFlags) {
         let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down)
         e?.flags = flags
         post(e)
         usleep(40_000)
     }
-    if !flags.isEmpty { send(command, down: true, flags) }
+    let flags = modifier?.flag ?? []
+    if let modifier { send(modifier.key, down: true, flags) }
     send(code, down: true, flags)
     send(code, down: false, flags)
-    if !flags.isEmpty { send(command, down: false, []) }
+    if let modifier { send(modifier.key, down: false, []) }
+}
+
+func key(_ args: [String]) {
+    guard let code = args.first.flatMap(CGKeyCode.init), args.count == 1 || args[1...] == ["cmd"]
+    else { usage("a key needs <virtual-key-code> [cmd]") }
+    press(code, with: args.count == 2 ? (55, .maskCommand) : nil)
+}
+
+func type(_ args: [String]) {
+    // The virtual key codes of a to z (kVK_ANSI_A … kVK_ANSI_Z).
+    let codes: [CGKeyCode] = [0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6]
+    guard args.count == 1, let text = args.first, !text.isEmpty,
+          text.allSatisfy({ $0.isASCII && $0.isLetter }) else { usage("type needs one word of the letters a to z") }
+    for letter in text {
+        let code = codes[Int(letter.lowercased().utf8.first! - UInt8(ascii: "a"))]
+        press(code, with: letter.isUppercase ? (56, .maskShift) : nil)
+    }
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -223,5 +263,6 @@ switch args.first {
 case "drag": drag(rest)
 case "wheel": wheel(rest)
 case "key": key(rest)
+case "type": type(rest)
 default: click(args)
 }

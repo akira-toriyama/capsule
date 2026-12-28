@@ -52,7 +52,7 @@ renaming a term lands in the same PR as the code change (house rule).
   design.md records its result.
 - **two-tier verify** — **AX-only** (capsule's own AX walker
   `capsule-ax-dump`, plus the app's own log) is human-zero *forever*;
-  **screenshot** (peekaboo `image --mode screen`) is human-zero only
+  **screenshot** (`screencapture`) is human-zero only
   within the Screen-Recording ~monthly re-confirm window. Default
   acceptance to the AX tier.
 - **ssh-context grant** — the TCC grants that `sshd-keygen-wrapper`

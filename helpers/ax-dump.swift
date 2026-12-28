@@ -1,14 +1,11 @@
 // capsule-ax-dump — raw AXUIElement tree dump of one app's windows.
 //
-// WHY THIS EXISTS (measured 2026-08-04, facet SwiftUI tree): peekaboo
-// 3.9.4 `inspect-ui` cannot descend into SwiftUI's accessibility
-// containers — an NSHostingView subtree surfaces as a single opaque
-// "system dialog" element with zero children, while the app's real AX
-// tree (this walker, VoiceOver, Accessibility Inspector) has the whole
-// hierarchy: AXGroup/AXHostingView → AXScrollArea →
-// AXOpaqueProviderGroup/AXOpaqueProviderList → AXHeading rows. Every
-// SwiftUI app in the family (facet's tree since PR #448, prism) is
-// invisible to the peekaboo AX tier, so capsule ships its own walker.
+// WHY THIS EXISTS: the drivers aim by the frame of an element and wait for
+// labels, in SwiftUI and AppKit, on panels too. peekaboo 4.11.1's `see --tree`
+// prints no frames, and lists none of the rows of wand's open tome. This began
+// on 2026-08-04, when peekaboo 3.9.4's `inspect-ui` saw facet's SwiftUI tree as
+// one childless element; that no longer reproduces (docs/design.md §Adding an
+// app).
 //
 // Compiled on the HOST by bake.sh (the guest is toolchain-free) and
 // shipped to /Users/admin/capsule-helpers/capsule-ax-dump. It runs in
