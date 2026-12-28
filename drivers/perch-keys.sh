@@ -142,17 +142,40 @@ keypad_labelled() {
     && [ "$(grep -c ' Button .*48× *48)' "$ART/ax-dump.txt")" -ge 16 ]
 }
 
-# What a failed step needs to be read: perch's log, the keys that the window
-# server gave to an app (a key that perch took is not among those), the clicks
-# that it refused, and one more picture, which tells a late screen from a wrong
-# one.
+# perch_windows — each window of perch: a line "<id> <on|off the screen> <layer>
+# <x,y,w,h>" in $ART/perch-windows.txt, and a picture of each one that is on, by
+# itself, in $ART/after-failure-window-<id>.png. A clone can leave out of the
+# screen what perch drew (docs/design.md §A WindowServer that spins): the pills
+# are then in this picture only. The guest has no command that lists window ids.
+perch_windows() {
+  vmsh 'osascript -l JavaScript - $(pgrep -x perch)' >"$ART/perch-windows.txt" 2>"$ART/perch-windows.err" <<'JS'
+function run(pids) {
+  ObjC.import("CoreGraphics")
+  return ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0)))
+    .filter(w => pids.includes(String(w.kCGWindowOwnerPID)))
+    .map(w => { const b = w.kCGWindowBounds
+      return `${w.kCGWindowNumber} ${w.kCGWindowIsOnscreen ? "on" : "off"} ${w.kCGWindowLayer} ${b.X},${b.Y},${b.Width},${b.Height}` })
+    .join("\n")
+}
+JS
+  vmsh "for id in $(awk '$2 == "on" { printf "%d ", $1 }' "$ART/perch-windows.txt"); do
+          /usr/sbin/screencapture -x -o -l \$id /tmp/after-failure-window-\$id.png; done" 2>>"$ART/perch-windows.err"
+  vmget "/tmp/after-failure-window-*.png" "$ART/" 2>>"$ART/perch-windows.err"
+}
+
+# What a failed step needs to be read: perch's windows by themselves, perch's
+# log, the keys that the window server gave to an app (a key that perch took is
+# not among those), the clicks that it refused, and one more picture of the
+# screen, which tells a late screen from a wrong one. The screen comes after the
+# windows, so pills that a window has and this picture lacks are not late.
 drive() {
   steps && return 0
+  perch_windows
   screen after-failure
   app_log >"$ART/app.log"
   vmsh "sudo log show --last 3m --style compact --info --debug --predicate \
     'eventMessage CONTAINS \"kCGSEventKeyDown\" OR eventMessage CONTAINS \"prohibited from synthesizing\"'" >"$ART/events.log" 2>&1
-  say "the keys that went past perch and the clicks refused: $ART/events.log; perch's log: $ART/app.log; the screen now: $ART/after-failure.png"
+  say "the keys that went past perch and the clicks refused: $ART/events.log; perch's log: $ART/app.log; the screen now: $ART/after-failure.png; perch's windows by themselves: $ART/after-failure-window-*.png, listed in $ART/perch-windows.txt"
   return 1
 }
 
