@@ -428,7 +428,7 @@ which toolchain built the bundle it reuses.
   responsibility.
 - **AX answers ~25 s before the screen composites.** In a fresh clone
   SSH is up at t+10 s with Dock, Finder, menu-bar AX and window lists
-  all live — while `peekaboo image` still returns the 22 KB **boot
+  all live — while a capture still returns the 22 KB **boot
   splash**. An idle framebuffer keeps serving it; `caffeinate -u` is
   what moves it (t+19 s → t+25 s in the probe). The loop therefore
   asserts user activity for the whole run, the recipe disables display
@@ -451,12 +451,6 @@ which toolchain built the bundle it reuses.
   persistent-apps pass reopens it at login, so a pkill at run start ran
   too early and killed nothing. The bake tidies the image instead —
   §A fresh clone's login, and an app's first exec.
-- **`peekaboo inspect-ui --json` escapes the element listing.** The
-  human-readable dump lives in `.data.text` as an escaped string, so
-  grepping the JSON for a label silently never matches. `ax_dump`
-  writes both the JSON and the extracted text; drivers assert on the
-  text, because peekaboo's schema is not a contract and the fixture's
-  labels are.
 
 ### An app the loop launches needs no signing identity (2026-12-13)
 
@@ -735,8 +729,8 @@ clone against facet `main` 4880c12):
 The first profile that types into a key-taking window (facet's tag and
 section editors) measured two things the AX-only profiles never hit:
 
-- **A capture raises a focus-taking alert 10-16 s later.** `snap` (peekaboo
-  `image`, i.e. `/usr/sbin/screencapture` with `sshd-keygen-wrapper` /
+- **A capture raises a focus-taking alert 10-16 s later.** `snap`
+  (`/usr/sbin/screencapture`, with `sshd-keygen-wrapper` /
   `sshd-session` responsible) makes replayd show "com.apple.sshd-session is
   requesting to bypass the system private window picker and directly access
   your screen and audio" (Allow / Open System Settings) through
@@ -842,8 +836,9 @@ added five:
   that leaves the tree and comes back restores a lost hover, which would
   hide the case of the bullet above: there, all 8 of 8 moves inside the
   panel were lost in each of 8 drops.
-- **peekaboo's drag ends before the app has handled it.** facet logged the
-  release and its `rwdrag commit` seconds after the peekaboo process exited,
+- **A drag can end before the app has handled it.** facet logged the
+  release and its `rwdrag commit` seconds after the process that posted the
+  drag had exited (peekaboo 3.9.4, whose drags the loop used until 2026-12-28),
   and the prediction veil was up for only 2-3 s, less than one host-side
   ssh + AX-dump round. facet-shell samples the windows from a loop inside
   the guest until facet logs the commit.
@@ -896,29 +891,19 @@ average 30-108 on 12 cores, two VMs up):
 - Gate after the fix (facet main 42d276a): facet-edit passed 3 runs in a
   row, at host load 23-29, with another thread's VM up during the first
   two. Nothing in any run's log came from capsule-click.
-- **peekaboo `type` (the drivers' `keys`) lost no key in 300 sends**
-  (612 keys, sent as the drivers send them, but 70 of the sends through a
-  wrapper that timed peekaboo's exit; t-c5gp, 2026-12-22, peekaboo
-  3.9.4, guest macOS 26.5). A receiver window in the guest logged every
-  keyDown. Two VMs were up throughout. 120 of the sends ran at host load
-  49-56 with guest stalls up to 1.3 s. Another 120 started 7 s after the
-  second VM began to boot.
-- **What keeps those keys is peekaboo's own exit work, not a wait.** Its
-  source posts the key-up and never checks that the window server took it.
-  In 70 timed sends the process was still alive 38-1104 ms after its last
-  keyDown was taken. Interleaved with 40 of the peekaboo sends, a control
-  that posted one key and exited at once lost 14 of 20, and one that stayed
-  alive for 20 ms lost none of 20. The window server took a key in 9-94 ms
-  (100 samples). Unverified: whether peekaboo outlives a key taken as slowly
-  as the 162.4 and 325.7 ms above.
+- **A key needs its sender alive too, and the drivers' `keys` goes through
+  `capsule-click` since 2026-12-28.** A control that posted one key and exited
+  at once lost 14 of 20, and one that stayed alive for 20 ms lost none of 20.
+  The window server took a key in 9-94 ms (100 samples; t-c5gp, 2026-12-22,
+  guest macOS 26.5). `keys` was `peekaboo type` until then, and lost none in
+  300 sends: peekaboo 3.9.4 never checks that a key was taken, but its process
+  outlived the last one by 38-1104 ms.
 - **A lost key leaves a trace in the guest's unified log**: one SkyLight
-  `Sender is prohibited from synthesizing events` line per dropped event.
-  The control's 14 lost keys left 28 lines (each a down and an up), and
-  the peekaboo runs left none. When a step fails as if a key never
-  arrived, look for that line first. The clone's log goes when `verify.sh`
-  deletes the clone, so run with `CAPSULE_KEEP=1` and read this boot only
-  (`sudo log show --last boot`). If the line is there, give `keys` a
-  sender that waits as `capsule-click` does.
+  `Sender is prohibited from synthesizing events` line per dropped event. The
+  control's 14 lost keys left 28 lines (each a down and an up). When a step
+  fails as if a key never arrived, look for that line first. The clone's log
+  goes when `verify.sh` deletes the clone, so run with `CAPSULE_KEEP=1` and
+  read this boot only (`sudo log show --last boot`).
 
 ### A fresh clone's login, and an app's first exec (t-sqky, 2026-12-15)
 
