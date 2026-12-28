@@ -290,7 +290,8 @@ sshvm "$pb image --mode screen --path /tmp/consent-proof.png >/dev/null 2>&1" \
 sshvm 'rm -f /tmp/consent-proof.png; sudo shutdown -h now' 2>/dev/null || true
 
 for _ in $(seq 1 30); do
-  state="$(tart list 2>/dev/null | awk -v img="$IMG" '$2 == img {print $NF}')"
+  # `tart list` fails while another session deletes a VM (see verify.sh): ask again.
+  state="$(tart list 2>/dev/null | awk -v img="$IMG" '$2 == img {print $NF}' || true)"
   [ "$state" = "stopped" ] && break
   sleep 3
 done

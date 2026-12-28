@@ -343,7 +343,6 @@ new. Read in a guest with macOS 27.3 (26C62), baked from
   that follows the last one within seconds can end without a picture. In a macOS
   26.5 guest it cost keys that went to tart's server: `admin` reached the password
   sheet with four characters, in two runs of the step.
-
 - **A login can bring back a Finder window on Utilities**, seen once in five images. It
   covered System Settings, and it is white at the same points. Finder comes back
   without the window after `pkill -x Finder`.

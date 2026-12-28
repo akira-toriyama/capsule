@@ -119,7 +119,8 @@ sshvm 'rm -rf ~/Library/"Saved Application State" 2>/dev/null || true'
 sshvm 'sudo shutdown -h now' 2>/dev/null || true
 state=""
 for _ in $(seq 1 30); do
-  state="$(tart list 2>/dev/null | awk -v img="$IMG" '$2 == img {print $NF}')"
+  # `tart list` fails while another session deletes a VM (see verify.sh): ask again.
+  state="$(tart list 2>/dev/null | awk -v img="$IMG" '$2 == img {print $NF}' || true)"
   [ "$state" = "stopped" ] && break
   sleep 3
 done
