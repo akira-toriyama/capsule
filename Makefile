@@ -34,6 +34,8 @@ help:
 	@echo "  make export / make import # move the image registry-free via a .tvm file"
 	@echo "  (no 'push' target by design — see docs/design.md, tart#771)"
 	@echo ""
+	@echo "bake and verify env:"
+	@echo "  CAPSULE_SLOT_WAIT=<s>  wait this long for one of the two VM slots (default 1200)"
 	@echo "verify env:"
 	@echo "  CAPSULE_KEEP=1     keep the clone running for post-mortem SSH"
 	@echo "  CAPSULE_NO_BUILD=1 reuse the last host build (fast driver iteration)"

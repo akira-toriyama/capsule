@@ -6,6 +6,8 @@
 # windows end-to-end (gate-proven 2026-08-03, docs/design.md).
 #
 #   usage: ./bake.sh <vanilla-base> <output-image-name>
+#   env:   CAPSULE_SLOT_WAIT=<seconds>  how long each stage waits for a VM slot
+#                           (default 1200; 0 gives up at the first refusal)
 #
 # Stages:
 #   1. host prep — capsule SSH key, peekaboo location, compile ax-dump
@@ -20,6 +22,7 @@
 # launches needs no signing identity).
 set -euo pipefail
 cd "$(dirname "$0")"
+. provision/boot.sh
 
 BASE="${1:?usage: bake.sh <vanilla-base> <output-image-name>}"
 OUT="${2:?usage: bake.sh <vanilla-base> <output-image-name>}"
@@ -80,23 +83,51 @@ echo "bake: compiled helpers/ax-dump.swift -> .build/"
 echo "bake: baking $OUT from $BASE (headless — no host windows)"
 tart pull "$BASE"
 packer init packer/base.pkr.hcl
-# -force: a recipe that cannot be re-run is not a recipe. The previous
-# image of the same name is replaced (VMs are disposable by policy);
-# clone it first if you want a fallback while re-baking.
-packer build -force \
+# A recipe that cannot be re-run is not a recipe: the previous image of this
+# name goes (VMs are disposable by policy). Clone it first if you want a
+# fallback while re-baking. `packer build -force` does not do it: the tart plugin
+# (1.21.0) has no use for the flag, and its `tart clone` refuses a name that is
+# taken (tart 2.42.0). What a refused start leaves, the plugin deletes.
+if tart get "$OUT" >/dev/null 2>&1; then
+  echo "bake: replacing the image $OUT"
+  tart delete "$OUT"
+fi
+mkdir -p artifacts
+# By image: two bakes of one checkout can wait side by side, and each reads its own.
+PACKER_LOG="artifacts/bake-packer-$OUT.log"
+until packer build \
   -var "vm_base_name=${BASE}" \
   -var "vm_name=${OUT}" \
   -var "ssh_pubkey=${PUBKEY}" \
   -var "peekaboo_dir=${PEEKABOO_DIR}" \
   -var "axdump_bin=.build/capsule-ax-dump" \
-  packer/base.pkr.hcl
+  packer/base.pkr.hcl >"$PACKER_LOG" 2>&1
+do
+  slot_refused "$PACKER_LOG" || {
+    echo "bake: packer failed — the end of $PACKER_LOG:" >&2
+    tail -n 20 "$PACKER_LOG" >&2
+    exit 1; }
+done
+slot_taken
+echo "bake: packer is done ($PACKER_LOG)"
+
+# stage <script> [<script that follows it>…] — a step that exits 3 (no VM slot, or
+# a tool that is missing) did not start, so the stages before it still count.
+stage() {
+  local rc=0
+  "$1" "$OUT" "$KEY" || rc=$?
+  [ "$rc" != 3 ] || {
+    echo "bake: $OUT keeps the stages before this one — go on with:" >&2
+    printf "      %s '$OUT' '$KEY'\n" "$@" >&2; }
+  [ "$rc" = 0 ] || exit "$rc"
+}
 
 # --- 3. TCC consent (scripted, human-zero) --------------------------
 
-./provision/30-consent-core.sh "$OUT" "$KEY"
+stage ./provision/30-consent-core.sh ./provision/40-tidy.sh
 
 # --- 4. tidy the login ------------------------------------------------
 
-./provision/40-tidy.sh "$OUT" "$KEY"
+stage ./provision/40-tidy.sh
 
 echo "bake: DONE — $OUT is baked and consented. Daily loop: make verify"

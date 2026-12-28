@@ -25,6 +25,7 @@
 # major version needs its own `ask_<version>` below.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. provision/boot.sh
 
 IMG="${1:?usage: 30-consent-core.sh <image-name> <ssh-private-key>}"
 KEY="${2:?usage: 30-consent-core.sh <image-name> <ssh-private-key>}"
@@ -52,35 +53,16 @@ mkdir -p artifacts
 # setting, and so does every clone of it.
 tart set "$IMG" --display 1024x768px --no-display-refit
 
-RUNLOG="$(mktemp -t capsule-consent)"
-tart run "$IMG" --no-graphics --vnc-experimental >"$RUNLOG" 2>&1 &
-TART_PID=$!
-cleanup() { kill "$TART_PID" 2>/dev/null || true; }
-trap cleanup EXIT
+# --no-clipboard: fill_path reads a field through the guest's clipboard, which tart
+# joins with the one of the host in a guest that runs its agent.
+start_vm "$IMG" "$KEY" --vnc-experimental --no-clipboard
 PROBE="$(mktemp -d -t capsule-consent)/probe.png"
-
-VNC_URL=""
-for _ in $(seq 1 30); do
-  VNC_URL="$(grep -oE 'vnc://:[^@]+@127\.0\.0\.1:[0-9]+' "$RUNLOG" | head -1 || true)"
-  [ -n "$VNC_URL" ] && break
-  sleep 2
-done
+# vnc://:<password>@127.0.0.1:<port>, new at each start of the VM.
+VNC_URL="$(grep -oE 'vnc://:[^@]+@127\.0\.0\.1:[0-9]+' "$RUNLOG" | head -1 || true)"
 [ -n "$VNC_URL" ] || { echo "consent: no VNC URL from tart run: $(tail -n 3 "$RUNLOG")" >&2; exit 1; }
 VNC_PASS="${VNC_URL#vnc://:}"; VNC_PASS="${VNC_PASS%%@*}"
 VNC_PORT="${VNC_URL##*:}"
 
-IP=""
-for _ in $(seq 1 60); do
-  IP="$(tart ip "$IMG" 2>/dev/null || true)"
-  [ -n "$IP" ] && nc -z -w 2 "$IP" 22 2>/dev/null && break
-  sleep 3
-done
-[ -n "$IP" ] || { echo "consent: VM never became SSH-reachable" >&2; exit 1; }
-
-sshvm() {
-  ssh -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-      -o LogLevel=ERROR "admin@$IP" "$@"
-}
 GUEST_OS="$(sshvm sw_vers -productVersion)"
 echo "consent: $IMG runs macOS $GUEST_OS"
 
@@ -196,6 +178,22 @@ open_pane() {
          done"
   wait_px 600 100 white
 }
+WRAPPER=/usr/libexec/sshd-keygen-wrapper
+# fill_path — type the path in the "Go to" field, and read back what the field holds,
+# until that is the path. The way back is the guest's clipboard, as nothing in the
+# ssh context can read the field before the first grant. It starts empty, as it still
+# holds the path of the grant before: a copy that did not happen must not read as it.
+fill_path() {
+  local held
+  sshvm "pbcopy </dev/null" || return 1
+  for _ in 1 2 3; do
+    vncc key alt-a pause 0.3 type "$WRAPPER" pause 1.5 key alt-a pause 0.3 key alt-c pause 0.5
+    held="$(sshvm pbpaste)"
+    [ "$held" = "$WRAPPER" ] && return 0
+    echo "consent: the path field holds '$held', not $WRAPPER"
+  done
+  return 1
+}
 # choose_wrapper — after the click on a "+": Go to the path in the file panel, take
 # the suggestion, add it. The panel is wider than System Settings. A System
 # Settings that has not had the password yet can ask for it before the panel.
@@ -203,8 +201,11 @@ choose_wrapper() {
   for _ in 1 2 3 4 5 6; do
     shot "$PROBE" || continue
     if is_px 920 300 white; then
-      vncc key super-shift-g pause 3 type /usr/libexec/sshd-keygen-wrapper pause 1.5 \
-           key enter pause 2 key enter
+      # `alt` is ⌘ for this server. With `super` the panel got a bare "g", and the
+      # field opened only at the "/" of the path, under the letters that followed.
+      vncc key alt-shift-g pause 3
+      fill_path || return 1
+      vncc key enter pause 2 key enter
       return
     fi
     # The point is on the blue button of both macOS. The sheet stays up for a
