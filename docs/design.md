@@ -36,11 +36,11 @@ the "redundant across 2+ apps ⇒ shared infra" bar. A Packer recipe's
 natural home is a git repo; a scratch dir is neither reviewable nor
 reproducible.
 
-**Name:** `capsule` over `kiln`. The *daily* operation is the ephemeral
+**Name:** `capsule`. The *daily* operation is the ephemeral
 copy-on-write clone→run→destroy loop; baking is *rare* and
 CI-impossible on hosted runners. Name the thing you do every day (throw
-a capsule, a lab appears; fold it, gone), not the rare oven. Both fit
-the single-word craft-noun register (sill/wand/prism/facet/glyph/
+a capsule, a lab appears; fold it, gone), not the rare bake. The name
+fits the single-word craft-noun register (sill/wand/prism/facet/glyph/
 furrow/…). Low-stakes and trivially reversible this early.
 
 ### 2. Image vs recipe — a FALSE dichotomy: ship both, recipe is source
