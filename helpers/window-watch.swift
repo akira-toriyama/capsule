@@ -177,6 +177,10 @@ func watchFrames(pid: pid_t, target: pid_t, seconds: Double) {
 // MARK: - film
 
 let drawnWithin = 5.0, bareWithin = 10.0   // s after `up` and after `drawn`
+/// s after a frame was drawn. A screen that stands still sends no newer frame, so
+/// the film waits this long for a late one. On a loaded host the latest came after
+/// 0.49 s (t-asq0, 2026-12-29).
+let deliveredWithin = 1.0
 
 struct Pick {
     let mark: String, ms: Double
@@ -220,6 +224,9 @@ final class Pauses: @unchecked Sendable {
 final class Reel: NSObject, SCStreamOutput, SCStreamDelegate {
     struct Frame { let time: Double, width: Int, height: Int, bgra: Data, boxDiffers: Bool }
     private(set) var frames: [Frame] = []
+    /// When the newest frame was drawn, kept or not. Frames come in order, so every
+    /// earlier one is here.
+    private(set) var newest = 0.0
     private let box: CGRect?
     init(box: CGRect?) { self.box = box }
 
@@ -259,9 +266,9 @@ final class Reel: NSObject, SCStreamOutput, SCStreamDelegate {
         for y in 0..<height {
             bgra.append((base + y * row).assumingMemoryBound(to: UInt8.self), count: width * 4)
         }
+        newest = buffer.presentationTimeStamp.seconds + wallOffset
         if let last = frames.last, last.bgra == bgra { return }
-        frames.append(Frame(time: buffer.presentationTimeStamp.seconds + wallOffset,
-                            width: width, height: height, bgra: bgra,
+        frames.append(Frame(time: newest, width: width, height: height, bgra: bgra,
                             boxDiffers: boxDiffers(bgra, width: width, height: height)))
     }
 
@@ -348,11 +355,12 @@ func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
         let due = picks.compactMap { p in
             times[p.mark].map { $0 + p.ms / 1000 } ?? (box != nil && answered ? nil : .infinity)
         }.max() ?? 0
-        // A frame is delivered a little after it was shown.
-        if answered, now > due + 0.1 { break }
-        guard now < limit else {
-            let late = picks.filter { (times[$0.mark] ?? .infinity) + $0.ms / 1000 > now }
-            die(1, "no " + late.map(\.name).joined(separator: ", ") + " within \(seconds) s")
+        // A newer frame than the last pick means that none is on its way.
+        if answered, now > due, queue.sync(execute: { reel.newest }) >= due || now > due + deliveredWithin { break }
+        let late = picks.filter { (times[$0.mark] ?? .infinity) + $0.ms / 1000 > now }.map(\.name)
+            + (answered ? [] : ["answer about the box"])
+        guard now < limit || late.isEmpty else {
+            die(1, "no " + late.joined(separator: ", ") + " within \(seconds) s")
         }
         try await Task.sleep(nanoseconds: 20_000_000)
     }
