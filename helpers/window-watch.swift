@@ -177,6 +177,14 @@ func watchFrames(pid: pid_t, target: pid_t, seconds: Double) {
 // MARK: - film
 
 let drawnWithin = 5.0, bareWithin = 10.0   // s after `up` and after `drawn`
+/// s after a frame was drawn. A screen that stands still sends no newer frame, so
+/// the film waits this long for a late one. On a loaded host the latest came after
+/// 0.49 s (t-asq0, 2026-12-29).
+let deliveredWithin = 1.0
+
+/// What to do when no stream sends anything, not even that nothing changed.
+let noStream = ": macOS sends no capture stream anything in this clone, and a new stream does not help."
+    + " `screencapture -x -R<x,y,w,h> <file>.png` still takes pictures there; a new clone films again"
 
 struct Pick {
     let mark: String, ms: Double
@@ -220,6 +228,11 @@ final class Pauses: @unchecked Sendable {
 final class Reel: NSObject, SCStreamOutput, SCStreamDelegate {
     struct Frame { let time: Double, width: Int, height: Int, bgra: Data, boxDiffers: Bool }
     private(set) var frames: [Frame] = []
+    /// When the newest frame was drawn, kept or not. Frames come in order, so every
+    /// earlier one is here.
+    private(set) var newest = 0.0
+    /// Whether the stream sent anything: it says 30 times a second that nothing changed.
+    private(set) var alive = false
     private let box: CGRect?
     init(box: CGRect?) { self.box = box }
 
@@ -244,6 +257,7 @@ final class Reel: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer,
                 of type: SCStreamOutputType) {
+        alive = true
         guard type == .screen,
               let info = CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]],
@@ -259,9 +273,9 @@ final class Reel: NSObject, SCStreamOutput, SCStreamDelegate {
         for y in 0..<height {
             bgra.append((base + y * row).assumingMemoryBound(to: UInt8.self), count: width * 4)
         }
+        newest = buffer.presentationTimeStamp.seconds + wallOffset
         if let last = frames.last, last.bgra == bgra { return }
-        frames.append(Frame(time: buffer.presentationTimeStamp.seconds + wallOffset,
-                            width: width, height: height, bgra: bgra,
+        frames.append(Frame(time: newest, width: width, height: height, bgra: bgra,
                             boxDiffers: boxDiffers(bgra, width: width, height: height)))
     }
 
@@ -303,19 +317,37 @@ func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
     config.queueDepth = 8
     let reel = Reel(box: box), pauses = Pauses()
     let queue = DispatchQueue(label: "capsule-watch")
-    let stream = SCStream(filter: filter, configuration: config, delegate: reel)
-    try stream.addStreamOutput(reel, type: .screen, sampleHandlerQueue: queue)
-    try await stream.startCapture()
+    func start() async throws -> SCStream {
+        let stream = SCStream(filter: filter, configuration: config, delegate: reel)
+        try stream.addStreamOutput(reel, type: .screen, sampleHandlerQueue: queue)
+        try await stream.startCapture()
+        return stream
+    }
     let limit = Date().timeIntervalSince1970 + seconds
-    // The first frame is the state before anything the caller does.
+    var stream = try await start()
+    // The first frame is the state before anything the caller does. On a loaded
+    // guest ScreenCaptureKit can lose it on its way here ("Video sample buffer missing
+    // SCStreamUpdateFrameStatus attachment" in the log), and a screen that stands
+    // still sends no other one. So a stream without a frame is replaced, each time
+    // after twice the wait, since a slow one is not a lost one (t-xwxh, 2026-12-29).
+    var patience = 1.0, replaceAt = Date().timeIntervalSince1970 + patience
     while queue.sync(execute: { reel.frames.isEmpty }) {
-        guard Date().timeIntervalSince1970 < limit else { die(1, "no frame within \(seconds) s") }
+        let now = Date().timeIntervalSince1970
+        guard now < limit else {
+            die(1, "no frame within \(seconds) s" + (queue.sync { reel.alive } ? "" : noStream))
+        }
+        if now > replaceAt {
+            try? await stream.stopCapture()
+            stream = try await start()
+            patience *= 2
+            replaceAt = Date().timeIntervalSince1970 + patience
+        }
         try await Task.sleep(nanoseconds: 10_000_000)
     }
     print("ready")
 
     var times: [String: Double] = [:]
-    var answer: [String] = [], answered = box == nil
+    var answer: [String] = [], answered = box == nil, waited = 0.0
     func note(_ what: String, until end: Double) {
         guard let up = times["up"] else { return }
         answer.append(String(format: "box \(what) %.0f ms after up, the guest paused for %.0f ms of them",
@@ -348,11 +380,14 @@ func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
         let due = picks.compactMap { p in
             times[p.mark].map { $0 + p.ms / 1000 } ?? (box != nil && answered ? nil : .infinity)
         }.max() ?? 0
-        // A frame is delivered a little after it was shown.
-        if answered, now > due + 0.1 { break }
-        guard now < limit else {
-            let late = picks.filter { (times[$0.mark] ?? .infinity) + $0.ms / 1000 > now }
-            die(1, "no " + late.map(\.name).joined(separator: ", ") + " within \(seconds) s")
+        // A newer frame than the last pick means that none is on its way. The wait counts
+        // the turns of this loop: a pause of the guest brings no frame nearer.
+        if now > due { waited += 0.02 }
+        if answered, now > due, queue.sync(execute: { reel.newest }) >= due || waited > deliveredWithin { break }
+        let late = picks.filter { (times[$0.mark] ?? .infinity) + $0.ms / 1000 > now }.map(\.name)
+            + (answered ? [] : ["answer about the box"])
+        guard now < limit || late.isEmpty else {
+            die(1, "no " + late.joined(separator: ", ") + " within \(seconds) s")
         }
         try await Task.sleep(nanoseconds: 20_000_000)
     }

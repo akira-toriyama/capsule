@@ -805,13 +805,14 @@ answer_capture_alert() {
     || { fail "lab: the capture alert is still up after a click on Allow (see $ART/capture-alert-gone.txt)"; return 1; }
 }
 
-# film <name> <x,y,w,h> <guest-snippet> <mark>+<ms>… — record that region of
-# the screen while the snippet runs in the guest, and keep in $ART the frame
-# that was on screen <ms> after each mark (`capsule-watch film`). Marks are
+# film <name> <x,y,w,h> <guest-snippet> [box=<x,y,w,h>] <mark>+<ms>… — record
+# that region of the screen while the snippet runs in the guest, and keep in $ART
+# the frame that was on screen <ms> after each mark (`capsule-watch film`). Marks are
 # lines `<epoch seconds> <mark>` on the snippet's stdout: "$CLICK" drag prints
 # down, turn, hold and up, and `mark <name>` prints any other. A later
 # animation of the same film therefore needs a mark of its own name.
-# A film ends after its last pick. The limit of 60 s is for a starved guest: 15 s
+# A film ends after its last pick, and with a box not before the box is bare
+# (helpers/window-watch.swift). The limit of 60 s is for a starved guest: 15 s
 # were once too short for a single stroke.
 film() {
   local name="$1" region="$2" snippet="$3"; shift 3
