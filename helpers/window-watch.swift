@@ -347,7 +347,7 @@ func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
         // Once the box has answered, a mark that has not come never will.
         let due = picks.compactMap { p in
             times[p.mark].map { $0 + p.ms / 1000 } ?? (box != nil && answered ? nil : .infinity)
-        }.max() ?? now
+        }.max() ?? 0
         // A frame is delivered a little after it was shown.
         if answered, now > due + 0.1 { break }
         guard now < limit else {

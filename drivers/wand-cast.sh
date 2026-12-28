@@ -126,10 +126,10 @@ changed_at_end() {
   found="$(pixels changed "$ART/fire-$1.png" "$ART/fire-$2.png" "$AT_END")" && echo "${found% *}"
 }
 
-# fire_effect <name> <tables> "<pick> <pick> <px>[;…]" <mark>±<ms>… — save the
-# fixture plus <tables>, film the effect of one stroke until it has left, and
-# judge it. It is drawn within 300 ms of the release, and it leaves. At END, the
-# two pictures of each triple differ by at least <px> pixels.
+# fire_effect <name> <tables> <ms> "<pick> <pick> <px>[;…]" <mark>±<ms>… — save
+# the fixture plus <tables>, film the effect of one stroke until it has left, and
+# judge it. It is drawn within 300 ms of the release, and leaves within <ms> of
+# that. At END, the two pictures of each triple differ by at least <px> pixels.
 #
 # The pictures are picked by when the effect came and left (`drawn`, `bare`), not
 # by the release. A loaded Mac runs the guest's CPUs late, and wand waits with the
@@ -137,11 +137,12 @@ changed_at_end() {
 # after the release, and wand's main thread was blocked for up to 1.2 s of that. The
 # marks of the drag were right to 10 ms (t-asq0, 2026-12-29).
 #
-# So the 300 ms hold only for a guest that was not paused before the effect came,
-# and a take is repeated only if the guest was paused in it. A long pause can
-# hide a whole burst: its clock starts before its first frame.
+# So the time that the guest was paused does not count in the 300 ms: without it,
+# 48 of 49 effects at such loads came within 300 ms, and the other one after 330.
+# A take is repeated only if the guest was paused in it. A long pause can hide a
+# whole burst: its clock starts before its first frame.
 fire_effect() {
-  local name="$1" tables="$2" pairs="$3" take wrong="wand dropped each stroke" late before paused a b least px seen; shift 3
+  local name="$1" tables="$2" life="$3" pairs="$4" take wrong="wand dropped each stroke" late before gone paused a b least px seen; shift 4
   { cat "$FIXTURE"; printf '\n%s\n' "$tables"; } | reconfig 'controller: reload \(' || return 1
   for take in 1 2 3; do
     film "$name" "$REGION" "\"\$CLICK\" drag right $DOWN_RIGHT hold=0.2" "box=$AT_END" "$@" || return 1
@@ -149,13 +150,15 @@ fire_effect() {
     wrong="" seen=""
     read -r late before < <(sed -nE 's/^box drawn (-?[0-9]+) ms after up, the guest paused for ([0-9]+) ms .*/\1 \2/p' "$ART/$name.film") || true
     # The last line of the box spans the whole time from the release.
-    paused="$(sed -nE 's/^box .* the guest paused for ([0-9]+) ms .*/\1/p' "$ART/$name.film" | tail -1)"
+    read -r gone paused < <(sed -nE 's/^box .* (-?[0-9]+) ms after up, the guest paused for ([0-9]+) ms .*/\1 \2/p' "$ART/$name.film" | tail -1) || true
     if grep -q '^box not drawn' "$ART/$name.film"; then
       wrong="nothing was drawn at the release"
     elif grep -q '^box not bare' "$ART/$name.film"; then
       wrong="it has not left"
-    elif [ "$late" -gt 300 ] && [ "$before" = 0 ]; then
-      wrong="it was drawn $late ms after the release (at most 300)"
+    elif [ $((late - before)) -gt 300 ]; then
+      wrong="it was drawn $late ms after the release (at most 300, and $before in which the guest was paused)"
+    elif [ $((gone - late)) -gt "$life" ]; then
+      wrong="it left $((gone - late)) ms after it was drawn (at most $life)"
     else
       while read -r a b least; do
         px="$(changed_at_end "${name#fire-}-$a" "${name#fire-}-$b")" || { wrong="its pictures cannot be read"; break; }
@@ -214,13 +217,13 @@ drive() {
 
   # --- the fire effects, with the overlay off -------------------------------
   local off=$'[cast.overlay]\nenabled = false\n'
-  fire_effect fire-burst "$off"$'[cast.fire.burst]\nkind = "burst"' "drawn0 bare0 500" \
+  fire_effect fire-burst "$off"$'[cast.fire.burst]\nkind = "burst"' 1000 "drawn0 bare0 500" \
     up+60 up+150 up+300 up+600 up+1000 drawn+0 bare+0
-  fire_effect fire-burst-wild "$off"$'[cast]\nintensity = "wild"\n[cast.fire.burst]\nkind = "burst"' "drawn0 bare0 500" \
+  fire_effect fire-burst-wild "$off"$'[cast]\nintensity = "wild"\n[cast.fire.burst]\nkind = "burst"' 1000 "drawn0 bare0 500" \
     up+150 up+300 drawn+0 bare+0
   # A decal stays for 2 s and fades for 1 s.
-  fire_effect fire-decal "$off"$'[cast.fire.decal]\nkind = "ink-splatter"' "drawn500 bare0 200;drawn500 bare-400 200" \
-    up+200 up+1500 up+2600 up+3300 drawn+500 bare-400 bare+0
+  fire_effect fire-decal "$off"$'[cast.fire.decal]\nkind = "ink-splatter"' 3300 "drawn1500 bare0 200;drawn1500 bare-400 200" \
+    up+200 up+1500 up+2600 up+3300 drawn+1500 bare-400 bare+0
 
   # --- the gate -------------------------------------------------------------
   app_log >"$ART/app.log"
