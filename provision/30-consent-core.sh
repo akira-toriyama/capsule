@@ -178,6 +178,22 @@ open_pane() {
          done"
   wait_px 600 100 white
 }
+WRAPPER=/usr/libexec/sshd-keygen-wrapper
+# fill_path — type the path in the "Go to" field, and read back what the field holds,
+# until that is the path. The way back is the guest's clipboard, as nothing in the
+# ssh context can read the field before the first grant. It starts empty, so a copy
+# that did not happen never reads as the path.
+fill_path() {
+  local held
+  sshvm "pbcopy </dev/null"
+  for _ in 1 2 3; do
+    vncc key alt-a pause 0.3 type "$WRAPPER" pause 1.5 key alt-a pause 0.3 key alt-c pause 0.5
+    held="$(sshvm pbpaste)"
+    [ "$held" = "$WRAPPER" ] && return 0
+    echo "consent: the path field holds '$held', not $WRAPPER"
+  done
+  return 1
+}
 # choose_wrapper — after the click on a "+": Go to the path in the file panel, take
 # the suggestion, add it. The panel is wider than System Settings. A System
 # Settings that has not had the password yet can ask for it before the panel.
@@ -185,8 +201,11 @@ choose_wrapper() {
   for _ in 1 2 3 4 5 6; do
     shot "$PROBE" || continue
     if is_px 920 300 white; then
-      vncc key super-shift-g pause 3 type /usr/libexec/sshd-keygen-wrapper pause 1.5 \
-           key enter pause 2 key enter
+      # `alt` is ⌘ for this server. With `super` the panel got a bare "g", and the
+      # field opened only at the "/" of the path, under the letters that followed.
+      vncc key alt-shift-g pause 3
+      fill_path || return 1
+      vncc key enter pause 2 key enter
       return
     fi
     # The point is on the blue button of both macOS. The sheet stays up for a
