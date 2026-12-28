@@ -281,7 +281,7 @@ stage_helper() {
   fi
   cp "$bin" "$STAGE/$2"
 }
-stage_helper click.swift capsule-click || exit 1
+stage_helper click.swift capsule-click && stage_helper window-place.swift capsule-place || exit 1
 
 EXE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' \
         "$STAGE/$APP/Contents/Info.plist" 2>/dev/null || echo "")"
@@ -425,6 +425,7 @@ fi
 # --- guest helpers (the driver's whole vocabulary) ------------------
 PB="/Users/admin/peekaboo/bin/peekaboo"
 CLICK="$SHARE/capsule-click"
+PLACE="$SHARE/capsule-place"
 WATCH="$SHARE/capsule-watch"
 AXDUMP="/Users/admin/capsule-helpers/capsule-ax-dump"
 
@@ -480,12 +481,11 @@ resend() {
 vmput() { resend "copy $1 to the clone" scp -q "${SSH_OPTS[@]}" "$1" "admin@$IP:$2"; }
 vmget() { resend "copy $1 from the clone" scp -q "${SSH_OPTS[@]}" "admin@$IP:$1" "$2"; }
 
-# peekaboo reads the grants and places windows, with commands that 3.9.4 and
-# 4.11.1 both take: which one runs is up to the image. It runs in its own process,
-# with its visual feedback off. Without PEEKABOO_NO_REMOTE it starts `peekaboo
-# daemon`, which keeps running for 300 s after the last command and can take 1-2.6
-# of the clone's 4 cores meanwhile (docs/design.md §The peekaboo daemon).
-pb()    { vm env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false "$PB" "$@"; }
+# peekaboo only reads the grants, with a command that 3.9.4 and 4.11.1 both take:
+# which one runs is up to the image. Without PEEKABOO_NO_REMOTE, 3.9.4 starts
+# `peekaboo daemon`, which keeps running for 300 s after the last command and can
+# take 1-2.6 of the clone's 4 cores meanwhile (docs/design.md §The peekaboo daemon).
+pb()    { vm env PEEKABOO_NO_REMOTE=1 "$PB" "$@"; }
 click() { vm "$CLICK" "$1" "$2" "${3:-middle}"; }
 
 # keys <word>|--return|--escape — type into the app in front, with capsule-click.
@@ -617,15 +617,10 @@ front_app() {
 }
 in_front() { [ "$(front_app)" = "$1" ]; } # <name>
 
-# AX tier — capsule's own walker, not peekaboo: `see --app` filters out
-# layer != 0 (non-activating NSPanels), and `inspect-ui` cannot descend
-# SwiftUI's accessibility containers — an NSHostingView subtree surfaces
-# as ONE opaque childless element (measured 2026-08-04 against facet's
-# SwiftUI tree; same failure class as prism, t-c4pv). capsule-ax-dump
-# (helpers/ax-dump.swift, baked into the image) walks the raw
-# AXUIElement tree and sees both AppKit and SwiftUI content. Drivers
-# assert on the .txt; text attributes are printed quoted, so
-# `grep '"Alpha"'` matches exactly the fixture's label.
+# AX tier — capsule-ax-dump (helpers/ax-dump.swift, baked into the image) walks
+# the raw AXUIElement tree and sees AppKit and SwiftUI content, non-activating
+# NSPanels included. Drivers assert on the .txt; text attributes are printed
+# quoted, so `grep '"Alpha"'` matches exactly the fixture's label.
 ax_dump() { # ax_dump <app> <artifact-name> -> $ART/<name>.txt
   vm "$AXDUMP" "$1" >"$ART/$2.txt" 2>"$ART/$2.err" || return 1
   [ -s "$ART/$2.txt" ]
@@ -784,7 +779,7 @@ open_calculator() {
 backdrop() {
   vmsh ': >/tmp/backdrop.txt; open -a TextEdit /tmp/backdrop.txt'
   ax_wait TextEdit backdrop-ax 20 '^AXWindow' || { fail "lab: TextEdit never showed a window"; return 1; }
-  pb window set-bounds --app TextEdit --x "$1" --y "$2" --width "$3" --height "$4" >"$ART/backdrop.out" 2>&1
+  vm "$PLACE" TextEdit "$1" "$2" "$3" "$4" >"$ART/backdrop.out" 2>&1
   ax_wait TextEdit backdrop-ax 5 "^AXWindow.* at ($1,$2) $3x$4\$" \
     || fail "lab: TextEdit's window is not at $* (see $ART/backdrop-ax.txt, $ART/backdrop.out)"
 }

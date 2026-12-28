@@ -152,7 +152,8 @@ reopens) and an app's slow first exec in §A fresh clone's login.
 | `packer/base.pkr.hcl` | recipe that bakes the shared core into an image |
 | `provision/` | provision steps (a display of 1024×768 px at 1x, TCC bake-by-consent, a last login that leaves only Finder to reopen) |
 | `helpers/click.swift` | a click, a double-click or a drag with any mouse button, a turn of the wheel, a key with or without Command, or a typed word, via CGEvent, waiting until the window server takes each event ([why not peekaboo](helpers/UPSTREAM.md)); `verify.sh` compiles it each run and ships it over the share |
-| `helpers/ax-dump.swift` | raw AX-tree walker — peekaboo's inspect-ui is blind to SwiftUI subtrees |
+| `helpers/ax-dump.swift` | raw AX-tree walker: every window of an app, panels included, a line per element with its labels and its frame |
+| `helpers/window-place.swift` | puts an app's front window at a place and size, through AX; `verify.sh` compiles it each run and ships it over the share |
 | `helpers/window-watch.swift` | samples one app's own pixels up to 60 times a second, follows a window and its overlay through a drag, and films a region of the screen around marked moments; the profiles that use it compile it each run |
 | `helpers/virtual-display.m` | holds a second display at a chosen place in the guest, since `tart` gives a VM one display; `wand-displays` compiles it each run. Never run it on the host: it rearranges the displays there |
 | `helpers/pixels.py` | runs on the host: how much of a rectangle of a picture has a colour, and what differs between two pictures |

@@ -131,14 +131,21 @@ missed it.
   the loop launches needs no signing identity).
 
 ### peekaboo (the GUI-verification CLI)
-- No middle-click / arbitrary button through peekaboo HEAD 3.9.4 →
-  `helpers/click.swift` is genuinely still needed (wand's tome opens on
-  middle-click). Upstream a `--middle` PR (non-blocking); see
-  `helpers/UPSTREAM.md`.
-- `winlist.swift` is **obsolete**: `peekaboo list windows --pid <pid>
-  --include-details bounds,ids --json` already reports per-window bounds
-  by pid, and multi-display coords were fixed in peekaboo 3.0.0. Dropped
-  (not carried here).
+- **The loop takes one thing from peekaboo: the clone's report of its TCC
+  grants** (`permissions status --all-sources`). The bake reads the same report,
+  and makes its failing AX request with `peekaboo see`. 3.9.4 and 4.11.1 print
+  the report alike. Since 2026-12-29 (t-6pq4) the rest is `capsule-click`
+  (pointer and keys), `capsule-place` (the frame of a window),
+  `capsule-ax-dump` (the AX tree) and `screencapture`, for two reasons:
+  - **The image carries peekaboo, and 4 took other commands than 3.9.4.** It has
+    no `image` and no `inspect-ui`, `drag` wants `--from` for `--from-coords`,
+    `click` wants `--at` for `--coords`, and `type` has no `--return`. A driver
+    that calls them fits one image only. The helpers ride the share.
+  - **4.11.1 gives up on a loaded host.** `window set-bounds --app TextEdit`
+    ended after 6 s with "Application inventory was unavailable while resolving
+    'TextEdit'", in a macOS 27.3 clone at a load average of about 80 on the host.
+- `winlist.swift` is **obsolete**: `peekaboo window list --pid <pid> --json`
+  reports per-window bounds by pid. Dropped (not carried here).
 
 ### dotfiles / tooling
 - Do **not** piggyback the verify env on `dotfiles/packages.nix`: it's a
@@ -243,9 +250,9 @@ New verified facts (correcting / extending the notes above):
   (`layer != 0` — non-activating NSPanels are filtered out of the
   shareable-window pipeline). Use `inspect-ui --app` for the AX tier and
   `image --mode screen` for pixels. The AX-tier default in this repo is
-  therefore `inspect-ui`, not `see`. *(Superseded 2026-08-04: inspect-ui
-  is blind to SwiftUI subtrees, so the AX tier now runs on capsule's own
-  `capsule-ax-dump` — see §Adding an app.)*
+  therefore `inspect-ui`, not `see`. *(Superseded 2026-08-04: the AX tier
+  runs on capsule's own `capsule-ax-dump` — see §Adding an app. peekaboo 4
+  has neither command.)*
 - **Don't invoke `python3`/dev tools inside the vanilla VM** — it pops
   the CLT install dialog (visible in the gate screenshot). Parse JSON on
   the host; keep the guest toolchain-free.
@@ -613,20 +620,20 @@ artifact/verdict plumbing.
 
 What did NOT generalize — found by this run, fixed in capsule:
 
-- **peekaboo's `inspect-ui` cannot see SwiftUI content.** facet's
-  SwiftUI tree surfaced as ONE opaque childless "system dialog"
-  element (56 elements dumped, all of them menu bar) while the panel
-  was visibly rendering both fixture workspaces on screen. A raw
-  `AXUIElementCopyAttributeValue` walk sees the full hierarchy:
+- **peekaboo's `inspect-ui` did not see SwiftUI content.** On 2026-08-04
+  facet's SwiftUI tree surfaced as ONE opaque childless "system dialog"
+  element while the panel was visibly rendering both fixture workspaces. A raw
+  `AXUIElementCopyAttributeValue` walk saw the full hierarchy:
   `AXGroup/AXHostingView → AXScrollArea → AXOpaqueProviderGroup/
-  AXOpaqueProviderList → AXHeading desc="WORKSPACE · ALPHA"`. So the
-  blocker is peekaboo's walker, not the app's AX. This also explains
-  icebox t-c4pv ("prism has 0 UI elements") — prism is SwiftUI too.
-  The AX tier now runs on capsule's own walker,
-  `helpers/ax-dump.swift` → `capsule-ax-dump`, baked into the image;
-  peekaboo remains the pixels + permissions
-  tool. (Setting `AXEnhancedUserInterface` on the app was tried first
-  and rejected with AXError −25208 — not a viable workaround.)
+  AXOpaqueProviderList → AXHeading desc="WORKSPACE · ALPHA"`. So the AX tier
+  runs on capsule's own walker, `helpers/ax-dump.swift` → `capsule-ax-dump`,
+  baked into the image. (Setting `AXEnhancedUserInterface` on the app was tried
+  first and rejected with AXError −25208 — not a viable workaround.)
+  *(It no longer reproduces: with facet e1c9ed8 in a macOS 27.3 guest, 3.9.4's
+  `inspect-ui` and 4.11.1's `see --tree --no-screenshot` both list the two
+  workspace headings, 2026-12-29. What changed is not known. The walker stays:
+  4.11.1's tree has no frames, which the drivers aim by, and it said "AX tree
+  incomplete".)*
 - **An app whose GUI is custom-drawn has no AX tier at all.** facet
   `main`'s AppKit tree is a single `draw()`-everything NSView: zero
   row elements under ANY walker. The profile therefore pins
@@ -1247,10 +1254,9 @@ itself. With wand 1d4b4a8 nothing else changed on the other display.
   window over both, and a cast on the main display showed nothing (t-zcdp).
 - **`screencapture -x <a.png> <b.png>` takes one picture per display**, the main
   one first.
-- **peekaboo cannot place a window at a negative coordinate.** It reads `-1220`
-  after `--x` as another option, and does not know the form `--x=-1220`. The
-  driver drags the window there by its title bar. The window can stop some tens
-  of points short of the cursor, so its place is checked to within 200 pt.
+- **`capsule-place` puts the window on the second display.** A place at its left
+  or above it has a negative coordinate, which peekaboo 3.9.4 read as another
+  option. The driver dragged the window there by its title bar until 2026-12-29.
 
 ### The display: 1024x768 px at 1x (t-spxj, 2026-12-22)
 
@@ -1376,36 +1382,24 @@ check yet.
 
 ### The peekaboo daemon (t-978d, 2026-12-24)
 
-**Every peekaboo command of the loop runs with `PEEKABOO_NO_REMOTE=1`. Without it,
-peekaboo 3.9.4 starts `peekaboo daemon`, which takes 1-2.6 of the clone's 4 cores
-beside the app that the gate measures.** The daemon stays until 300 s have passed
-without a command. On an idle desktop, a sample of its stacks showed it reading the
-running apps from Launch Services over and over.
+**`verify.sh` runs peekaboo with `PEEKABOO_NO_REMOTE=1`. Without it, a command of
+peekaboo 3.9.4 can start `peekaboo daemon`, which takes 1-2.6 of the clone's 4 cores
+beside the app that the gate measures**, until 300 s have passed without a command.
+On an idle desktop, a sample of its stacks showed it reading the running apps from
+Launch Services over and over.
 
-Fresh clones with the processes read every 2 s, at a load average of 26 to 78 on
-the host:
+Measured in fresh clones with 3.9.4, with the processes read every 2 s, at a load
+average of 26 to 78 on the host:
 
-| | a daemon in the 30-40 s after `permissions status` | a daemon in the 20 s after `backdrop` | its CPU |
+| | a daemon in the 30-40 s after `permissions status` | a daemon in the 20 s after `window set-bounds` | its CPU |
 |---|---|---|---|
 | without the variable | in 0 clones of 5 | in 4 of 4, at every reading | 112-167% |
 | with it | in 0 of 1 | in 0 of 1 | - |
 
-`permissions status` is the first peekaboo command of a clone. The daemon that it
-starts without the variable exits with "Bridge socket is already owned by another
-host" (`~/.peekaboo/daemon.log` in the clone), and peekaboo does the work itself.
-The next command gets a daemon that stays. The cause of that first exit is not
-known.
-
-halo-ring, facet-shell, facet-degrade in both phases, perch-keys, wand, facet-edit
-and wand-cast pass with the variable. In all but halo-ring, whose clone was not
-read, the processes read every 2 s showed no daemon: 156 readings while the driver
-ran, and for the last two 116 from the first ssh on.
-
-Without the daemon, peekaboo is the sender of its own mouse events, and an event
-whose sender has exited is dropped (§A synthetic event needs its sender alive).
-None was: 18 drags of a window by its title bar and 18 double-clicks on it all
-took effect, 10 of each beside six busy loops in the guest, and the guest's log
-has no `Sender is prohibited from synthesizing events` line.
+`permissions status` is the only peekaboo command of the loop today. The daemon that
+it starts without the variable exits with "Bridge socket is already owned by another
+host" (`~/.peekaboo/daemon.log` in the clone). Why is not known, so the variable
+stays.
 
 ### A window drag on macOS 27 (glance, t-66tn, 2026-12-28)
 
@@ -1419,13 +1413,10 @@ both places.
 ### Still unproven
 
 - ~~The recipe does not pin peekaboo~~ — closed 2026-08-04 (t-qahk):
-  `bake.sh` pins `PEEKABOO_PIN=3.9.4` (the version every measured
-  peekaboo claim in this file was taken against) and aborts the bake on
-  mismatch — peekaboo is the assert semantics, so a silent version
-  change would change what PASS means. The second, unpinned path
-  (a guest-side `brew install peekaboo` in a provision script) was
-  removed. Bumping the pin = update it, re-verify every profile,
-  re-read this file's peekaboo claims.
+  `bake.sh` pins `PEEKABOO_PIN` and aborts the bake on a mismatch, so an
+  unrelated `brew upgrade` on the host cannot change what the grants are read
+  from. 3.9.4 until 2026-12-29, 4.11.1 since (t-6pq4). `bake.sh` says how to
+  bump it.
 - ~~`profiles/sill-prism.toml` remains a skeleton~~ — closed 2026-08-04
   (t-c4pv): the premise WAS wrong — prism is an executableTarget inside
   sill (an `akira-toriyama/prism` repo does not exist), so the profile

@@ -16,8 +16,8 @@
 // drag — press at the first point, move through the others in 8 pt steps
 // (about 700 pt/s on an idle guest), stay on the last one for `hold` seconds
 // (0.04 without it), release there. One point is a click that is held. With
-// `over`, the way from the first point to the last takes that many seconds, in
-// steps of 25 ms: for a gate that reads the app while the drag runs.
+// `over`, the way from the first point to the last takes at least that many
+// seconds, in 60 steps: for a gate that reads the app while the drag runs.
 // It prints one line per phase, `<epoch seconds> down|turn|hold|up`, each at
 // the time the window server took that event (`turn`: every point between the
 // first and the last): the marks that `capsule-watch film` picks its frames by.
@@ -186,7 +186,8 @@ func drag(_ args: [String]) {
     }
 
     func distance(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(b.x - a.x, b.y - a.y) }
-    let whole = zip(points, points.dropFirst()).map(distance).reduce(0, +)
+    let whole = max(1, zip(points, points.dropFirst()).map(distance).reduce(0, +))
+    let pause = over.map { UInt32($0 / 60 * 1_000_000) } ?? 8_000
 
     moveTo(at)
     post(button.down, button, at: at)
@@ -195,19 +196,15 @@ func drag(_ args: [String]) {
     for (i, corner) in points.enumerated().dropFirst() {
         if i > 1 { mark("turn") }
         let from = at
-        let seconds = over.map { whole > 0 ? $0 * distance(from, corner) / whole : 0 }
-        let steps = max(1, Int((seconds.map { $0 / 0.025 } ?? distance(from, corner) / 8).rounded(.up)))
-        let start = Date()
+        let length = distance(from, corner)
+        let steps = max(1, Int((over == nil ? length / 8 : 60 * length / whole).rounded(.up)))
         for step in 1...steps {
             let t = Double(step) / Double(steps)
             at = CGPoint(x: from.x + (corner.x - from.x) * t, y: from.y + (corner.y - from.y) * t)
             post(button.dragged, button, at: at)
-            if let seconds {
-                // By the clock, since the window server's take is a part of the step.
-                Thread.sleep(until: start.addingTimeInterval(seconds * t))
-            } else {
-                usleep(8_000)
-            }
+            // Between the events and not by the clock: a guest that stalls would get
+            // the late ones in one burst, and a window jump instead of a move.
+            usleep(pause)
         }
     }
     mark("hold")

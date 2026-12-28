@@ -24,25 +24,11 @@ shots() {
   vmget "/tmp/$1-main.png" "$ART/" && vmget "/tmp/$1-second.png" "$ART/"
 }
 
-# carry <dx> <dy> — move the backdrop by its title bar. peekaboo cannot: it
-# reads a negative coordinate as an option. The window can stop some points
-# short of the cursor, so it only has to be under the strokes.
-carry() {
-  [ "$1,$2" != 0,0 ] || return 0
-  local x=$((800 + $1)) y=$((72 + $2)) left=none top=none
-  vm "$CLICK" drag left 800,72 800,100 "$x,$((y + 28))" "$x,$y" hold=0.5 >/dev/null
-  sleep 1
-  ax_dump TextEdit "carried-$1,$2" && read -r left top _ < <(ax_frame "$ART/carried-$1,$2.txt" '^AXWindow')
-  [ "$left" != none ] && [ $((left - $1)) -ge -200 ] && [ $((left - $1)) -le 200 ] \
-    && [ $((top - $2)) -ge 0 ] && [ $((top - $2)) -le 200 ] \
-    || fail "lab: TextEdit's window is at $left,$top after a drag by $1,$2 from 40,60 (see $ART/carried-$1,$2.txt)"
-}
-
 # cast_on <side> <main|second> <x> <y> — a cast on the display with that origin,
 # at the place that it has in `wand-cast`.
 cast_on() {
   local name="$1-$2" x="$3" y="$4" shown other
-  backdrop 40 60 900 600 && carry "$x" "$y" || return 1
+  backdrop $((x + 40)) $((y + 60)) 900 600 || return 1
   local from="$((x + 400)),$((y + 300))" to="$((x + 400)),$((y + 400))"
   # The first stroke after a change of the displays is not judged.
   vm "$CLICK" drag right "$from" "$to" hold=1.5 >/dev/null || { fail "capsule-click drag failed"; return 1; }

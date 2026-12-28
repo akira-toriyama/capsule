@@ -13,7 +13,7 @@
 #      OUR config.
 #   2. SwiftUI-content-proof — the WidgetPage segmented control
 #      (Overview | Specimens | API) is readable. This is t-c4pv's
-#      headline: peekaboo saw ui_elements 0, so ANY readable SwiftUI
+#      headline: peekaboo 3.9.4 saw ui_elements 0, so ANY readable SwiftUI
 #      text here proves the raw walker closed the gap.
 
 drive() {

@@ -224,8 +224,8 @@ drive() {
   launch_and_wait "/Contents/MacOS/halo" "halo" "halo up" || return 1
   HALO_PID="$(vm pgrep -f '[/]Contents/MacOS/halo')"
   answer_capture_alert || return 1
-  pb window move --app Calculator --x 60 --y 300 >"$ART/place.out" 2>&1
-  pb window set-bounds --app TextEdit --x 420 --y 80 --width 480 --height 260 >>"$ART/place.out" 2>&1
+  vm "$PLACE" Calculator 60 300 >"$ART/place.out" 2>&1
+  vm "$PLACE" TextEdit 420 80 480 260 >>"$ART/place.out" 2>&1
   vmsh 'open -a TextEdit'
 
   # --- 1. hug ---------------------------------------------------------------
@@ -254,7 +254,7 @@ drive() {
     fail "1a. the ring did not follow the drag: $moves positions, median $p50 ms, p95 $p95 ms (want 20+ and a median of 100 ms at most; 9999 = never; see $ART/drag.frames)"
   fi
   hugged dragged "$EDIT_PID" || fail "1b. the ring does not hug TextEdit after the drag (see $ART/dragged.frames)"
-  pb window set-bounds --app TextEdit --x 420 --y 80 --width 520 --height 300 >>"$ART/place.out" 2>&1
+  vm "$PLACE" TextEdit 420 80 520 300 >>"$ART/place.out" 2>&1
   if hugged resized "$EDIT_PID"; then
     say "1b. it hugs the window after the drag ($(rect_of dragged)) and after a resize ($(rect_of resized))"
   else

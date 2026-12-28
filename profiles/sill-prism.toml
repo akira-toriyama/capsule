@@ -5,9 +5,8 @@
 # the sill commit it ships in.
 #
 # This profile is the t-c4pv measurement: peekaboo 3.9.4 reported
-# `ui_elements: 0` for prism, and the facet run proved that failure
-# class is peekaboo's walker, not the app's AX (docs/design.md,
-# 2026-08-04). PASS here = capsule-ax-dump reads prism's SwiftUI
+# `ui_elements: 0` for prism on 2026-08-04, and prism's AX was not at
+# fault (docs/design.md). PASS here = capsule-ax-dump reads prism's SwiftUI
 # gallery, closing the "prism is unverifiable headlessly" premise.
 #
 # Style: taplo's default (one space around `=`, comments on their own

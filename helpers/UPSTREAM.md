@@ -22,6 +22,12 @@ gates still take from `click.swift`, and peekaboo's `--help` does not offer:
 
 Delete it when peekaboo has the first two.
 
+## `window-place.swift` — KEEP while peekaboo gives up on a loaded host
+
+`peekaboo window set-bounds` does the same on an idle one. 4.11.1 first lists the
+running apps, within a limit of its own, and fails when the guest is slow
+(docs/design.md §peekaboo).
+
 ## `winlist.swift` — DROPPED (obsolete), intentionally not carried
 
 The prior session hand-rolled a `CGWindowListCopyWindowInfo`-by-pid tool
