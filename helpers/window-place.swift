@@ -60,7 +60,8 @@ func place() -> String? {
 
 var problem = place()
 for _ in 1..<10 where problem != nil {
-    usleep(500_000)
+    // Not a sleep: `runningApplications` stays as it was until the run loop runs.
+    RunLoop.main.run(until: Date() + 0.5)
     problem = place()
 }
 if let problem { fail(problem) }
