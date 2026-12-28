@@ -831,6 +831,9 @@ added five:
   left-hand one, whose centre the tree covers. It lets go with the pointer at
   rest, so it would not see a cover that works only then: 8x8 at the pointer
   did, and lost the hover after 10 of 12 bare-app drops let go on the move.
+  Only the macOS 26 guest guards facet#548: with facet e1c9ed8 minus that fix,
+  step 6 failed on 26.5 (one run) and passed on 27.3 (4 of 4, 2026-12-29). Why
+  it passes there is not known.
 - **A single synthetic move inside a panel of an inactive app can go to the
   active app, so step 6 moves up to three times inside the row.** In the
   bare app above, with nothing wrong and the pointer already in the panel,
@@ -947,8 +950,12 @@ typed two letters, and the events of the table followed:
   only a profile with `vnc = true` has it.
 - **facet-edit fails without the first event.** Its step 3 types a filter and
   right-clicks a row. With facet e1c9ed8, whose sill 13.4.0 takes the row from the
-  hover, the same build failed there with the `capsule-click` of 84d015b and passed
-  with this one. facet logged `tagEdit pointer over build` only in the run that passed.
+  hover, the same build failed there on 27.3 with the `capsule-click` of 84d015b and
+  passed with this one. facet logged `tagEdit pointer over build` only in the run
+  that passed.
+- **The first event does not hide a hover that a dropped window ended.** With it,
+  `facet-shell` still fails at step 6 on 26.5 when facet lacks facet#548 (one run).
+  On 27.3 that build passes with the `capsule-click` of 84d015b too (2 of 2).
 
 ### A fresh clone's login, and an app's first exec (t-sqky, 2026-12-15)
 
