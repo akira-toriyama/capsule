@@ -137,7 +137,7 @@ missed it.
   the report alike. Since 2026-12-29 (t-6pq4) the rest is `capsule-click`
   (pointer and keys), `capsule-place` (the frame of a window),
   `capsule-ax-dump` (the AX tree) and `screencapture`, for two reasons:
-  - **The image carries peekaboo, and 4 took other commands than 3.9.4.** It has
+  - **The image carries peekaboo, and 4 takes other commands than 3.9.4.** It has
     no `image` and no `inspect-ui`, `drag` wants `--from` for `--from-coords`,
     `click` wants `--at` for `--coords`, and `type` has no `--return`. A driver
     that calls them fits one image only. The helpers ride the share.
