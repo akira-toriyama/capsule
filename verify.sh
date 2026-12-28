@@ -97,8 +97,8 @@ need swiftc "the helpers on the share are compiled on the host each run (Xcode o
 tart get "$BASE" >/dev/null || {
   echo "verify: base image '$BASE' not in the local tart store — two routes" >&2
   echo "        (docs/design.md §Bootstrapping):" >&2
-  echo "        make bake    # human-zero, self-contained: packer + vncdotool," >&2
-  echo "                     # ~4 min after the one-time ~27 GB vanilla pull" >&2
+  echo "        make bake    # human-zero, self-contained: packer + vncdotool, after" >&2
+  echo "                     # the one-time pull of ~30 GB. MACOS=26 for that guest" >&2
   echo "        make import  # peer Mac ran 'make export': move the ~19 GiB .tvm" >&2
   echo "                     # AND its ~/.tart/capsule-ssh/ (image trusts only its baker)" >&2
   exit 3; }
@@ -320,6 +320,8 @@ tart delete "$VM" 2>/dev/null || true     # a stale clone from a crashed run
 say "cloning $BASE -> $VM (APFS copy-on-write)"
 tart clone "$BASE" "$VM"
 trap cleanup EXIT
+GUEST="$BASE"   # for the verdict; the macOS in it joins once the clone answers
+echo "image: $BASE" >"$ART/guest.txt"
 # Both parts are load-bearing. Without `px` the unit is points, and tart
 # gives the guest the scale of the host's main screen. Without
 # --no-display-refit the guest can resize itself, and every click
@@ -603,9 +605,12 @@ window_server() {
   fi
 }
 
-# front_app — the frontmost app's name, or empty.
+# front_app — the frontmost app's name, or empty. macOS 26 answers
+# `"LSDisplayName"="Finder"`, and macOS 27 `"Finder" ASN:0x0-0x11011: (in front)`
+# with more lines after it.
 front_app() {
-  vmsh 'lsappinfo info -only name "$(lsappinfo front)"' 2>/dev/null | sed -E 's/.*="?([^"]*)"?$/\1/'
+  vmsh 'lsappinfo info -only name "$(lsappinfo front)"' 2>/dev/null \
+    | sed -nE 's/^"LSDisplayName"="(.*)"$/\1/p; s/^"(.*)" ASN:.*/\1/p'
 }
 in_front() { [ "$(front_app)" = "$1" ]; } # <name>
 
@@ -787,9 +792,12 @@ backdrop() {
 # the screen. One click on Allow answers it for the rest of the clone's life
 # (docs/design.md §Pixels and motion as a gate). At a load average of 135 on the
 # host it came more than 73 s after the capture, once the driver had gone on
-# without it, and it took the front from Calculator (2026-12-23).
+# without it, and it took the front from Calculator (2026-12-23). macOS 27.3
+# asks nothing: 5 clones waited 90 s each for it, one of them after a capture by
+# the app itself, and no later picture shows it (2026-12-27).
 answer_capture_alert() {
   local x y
+  [[ "$GUEST" = "macOS 26."* ]] || return 0
   ax_wait UserNotificationCenter capture-alert 45 'title="Allow"' || {
     say "lab: no capture alert within 90 s of the first capture"
     return 0
@@ -836,6 +844,13 @@ film_setup() {
 resend "keep the display awake" \
   vmsh 'nohup caffeinate -u -t 1800 >/dev/null 2>&1 </dev/null & echo awake' >/dev/null \
   || { fail "lab: could not start caffeinate in the clone (exit $?)"; exit 1; }
+
+# An app can pass on one macOS and fail on another, and a name of an image does
+# not prove what is in it, so the clone says it.
+resend "read the clone's macOS" vm sw_vers >>"$ART/guest.txt" \
+  || { fail "lab: could not read the clone's macOS (exit $?)"; exit 1; }
+GUEST="macOS $(awk '/^ProductVersion:/ {print $2}' "$ART/guest.txt") ($BASE)"
+say "the clone runs $GUEST"
 
 # A bare desktop: the login reopened nothing but Finder, and the System
 # Settings app does not run (its windows go with its process). loginwindow
@@ -946,7 +961,7 @@ settings_procs after || true
 
 DECIDED=1
 if [ "$VERDICT" != "0" ]; then
-  say "FAIL — $NAME @ $WHAT (artifacts: $ART/)" >&2
+  say "FAIL — $NAME @ $WHAT on $GUEST (artifacts: $ART/)" >&2
   DROPS="$(grep -c '^[0-9:]* ' "$SSH_DROPS" 2>/dev/null || true)"
   [ "${DROPS:-0}" = 0 ] \
     || say "lab: ssh to the clone dropped $DROPS time(s) in this run ($SSH_DROPS) — suspect the clone before $NAME" >&2
@@ -955,8 +970,8 @@ if [ "$VERDICT" != "0" ]; then
     || say "lab: the clone's WindowServer was spinning at $SPINS FAIL(s) in this run ($WS_LOG) — suspect the clone before $NAME" >&2
 elif [ -n "$PATCH" ]; then
   # Without the word PASS: this says nothing about the product.
-  say "PATCHED BUILD, not the product: the gate is green — $NAME @ $WHAT (artifacts: $ART/)"
+  say "PATCHED BUILD, not the product: the gate is green — $NAME @ $WHAT on $GUEST (artifacts: $ART/)"
 else
-  say "PASS — $NAME @ $WHAT verified in a fresh clone (artifacts: $ART/)"
+  say "PASS — $NAME @ $WHAT verified in a fresh clone, $GUEST (artifacts: $ART/)"
 fi
 exit "$VERDICT"

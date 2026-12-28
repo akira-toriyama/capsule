@@ -50,12 +50,12 @@ exactly "recipe **and** image from one repo": `tart pull vanilla →
 packer build (bakes) → tart push (distributes) → tart delete`. The HCL
 is the reviewable input; the image is the cached output.
 
-capsule keeps the **recipe in git** and treats the **~27 GB image as a
+capsule keeps the **recipe in git** and treats the **~30 GB image as a
 disposable local cache** (`tart export` → `.tvm`), not a git artifact
 and not a default registry push, because:
 
 - `tart push` has **no layer reuse** (`cirruslabs/tart#771`,
-  closed-not-planned) → every re-bake re-uploads ~27 GB.
+  closed-not-planned) → every re-bake re-uploads the whole image.
 - Copy-on-write `tart clone` makes local re-clone ~free → the daily loop
   never needs a pulled image.
 - GitHub-hosted CI **cannot bake** (below), so an auto-published image
@@ -86,8 +86,8 @@ missed it.
   recipe-not-auto-build", which was overstated.*
 - Baking is **local-only, and proven**: `packer` (v1.15.4, re-measured
   2026-08-04) runs `make bake` on the host — ~1 min packer build plus
-  the scripted consent, ~4 min end-to-end (§Bake result,
-  §Reproducibility). GitHub-hosted CI still cannot bake — that
+  the scripted consent, ~4 min end-to-end for macOS 26 (§Bake result,
+  §Reproducibility) and ~8 min for macOS 27 (§The consent panes of macOS 27). GitHub-hosted CI still cannot bake — that
   judgment is unchanged; only the "never run / unverified DRAFT"
   status is history.
 
@@ -163,10 +163,8 @@ missed it.
   default) — a naive clone could silently evict your other VMs,
   including `capsule-base` itself. Always set `TART_NO_AUTO_PRUNE=1` in
   the loop.
-- The vanilla tahoe base is ~27 GB (local manifest). What is actually
-  cached drifts: as of 2026-08-03 only
-  `ghcr.io/cirruslabs/macos-tahoe-vanilla:latest` is, and `make bake`
-  pulls it if absent — read `tart list` rather than trusting this line.
+- The vanilla tahoe base is ~27 GB (local manifest). `make bake` pulls the
+  vanilla image of its guest if it is absent; `tart list` says what is cached.
 
 ## Bring-up sequence (risk-gated)
 
@@ -312,6 +310,49 @@ left as tribal knowledge):
    near-white whether on or off, so it cannot be its own probe —
    readiness must be read from the icon, and success from
    `peekaboo permissions status`, never from the pixels.
+
+### The consent panes of macOS 27 (t-66tn, 2026-12-27)
+
+**The grants of a macOS 27 image are the same two rows of the TCC database as on
+macOS 26: `kTCCServiceAccessibility` and `kTCCServiceScreenCapture` for
+`/usr/libexec/sshd-keygen-wrapper`. SIP stays on.** The way to the first one is
+new. Read in a guest with macOS 27.3 (26C62), baked from
+`macos-golden-gate-vanilla:27.3` with tart 2.30.6 on a host with macOS 27.3.1:
+
+- **The Accessibility pane is called "System & App Protection Override".** Its
+  list stays empty after a failed AX request, and no picture taken after one
+  shows an alert. The "+" opens a menu with "Choose App…" and the clients that
+  asked before. For the wrapper, a sheet offers "Choose Apps", which grants single
+  apps, and "Override System Protections". The second one opens a list of five
+  warnings, each with an OK of its own, and then asks for the password.
+- **Wheel events over VNC did not scroll that list.** A drag of its scroller did.
+- **The pictures of `tart run --vnc-experimental` are broken.** They show the upper
+  half of the screen at twice its size, in wrong colours. The guest's display has
+  extended dynamic range (`NSScreen` reports a maximum of 5.0), and the values
+  that arrive look like half-precision floats, so the likely cause is a
+  framebuffer of 8 bytes a pixel that the VNC server reads as 4.
+- **That server can drop a move, or scale it for a display of 1280x720.** A move to
+  (406,257) left the pointer at (325,274), and a click there selected Bluetooth in
+  the sidebar. It happened in some connections and not in others; after a picture
+  from the same server, the next move landed.
+- **The password is asked for once in the life of System Settings.** A new process
+  asks for it again at the "+" of the Screen Recording pane. The same goes for
+  macOS 26.5, where the sheet is 20 pt lower.
+- **The guest's own Screen Sharing gives good pictures**, on port 5900 with the
+  account of the image. It took no pointer event from `vncdotool`. A connection
+  that follows the last one within seconds can end without a picture. In a macOS
+  26.5 guest it cost keys that went to tart's server: `admin` reached the password
+  sheet with four characters, in two runs of the step.
+- **A login can bring back a Finder window on Utilities**, seen once in five images. It
+  covered System Settings, and it is white at the same points. Finder comes back
+  without the window after `pkill -x Finder`.
+
+So `provision/30-consent-core.sh` sends its clicks and keys to tart's server. It
+reads the pictures of a macOS 27 guest from Screen Sharing, and those of a macOS 26
+guest from tart's server, where they are good. Before each click it reads in the guest
+where the pointer is. The steps of the Accessibility pane are there once for each
+macOS (`ask_26`, `ask_27`). A bake of macOS 27 takes 8 to 9 minutes, 40 seconds
+of them in packer.
 
 ## Verify loop — `make verify` closes the circle (2026-08-03)
 
@@ -525,7 +566,7 @@ theoretical fallback. It is also ~7 GB smaller than the 27 GB the OCI
 base occupies. `make import` overwrites `$(IMAGE)`; import under another
 name (`tart import x.tvm <other>`) when you want to keep the current one.
 
-### Bootstrapping a machine that has no `capsule-base` (2026-08-04)
+### Bootstrapping a machine that has no base image (2026-08-04)
 
 Two routes, and the canonical one is the recipe, not a parked blob:
 
@@ -535,8 +576,8 @@ Two routes, and the canonical one is the recipe, not a parked blob:
   zero prompts. A Claude session completes it alone. Prerequisites the
   scripts themselves point to when missing: `packer` (brew, exempt from
   the source-over-brew rule), vncdotool in `~/.tart/capsule-venv`, and
-  the one-time ~27 GB `macos-tahoe-vanilla` pull; after the pull the
-  bake is ~4 min. There is deliberately NO standing shared `.tvm` drop
+  the one-time pull of the vanilla image (~27 GB for macOS 26, ~33 GB
+  for 27); after the pull the bake is ~4 min for 26 and ~8 min for 27. There is deliberately NO standing shared `.tvm` drop
   — since the bake is human-zero, a parked 19 GiB file is just a stale
   snapshot waiting to diverge from the recipe (§Image vs recipe).
 - **`.tvm` import is the fast path when a peer Mac already has the
@@ -836,12 +877,17 @@ average 30-108 on 12 cores, two VMs up):
   counter passed 5 runs of 5; its step-3 mouse-downs were taken after
   35.9, 325.7, 1.6, 12.0 and 162.4 ms, and the old helper would have lost
   the two slow ones.
+- **On macOS 27.3 the counter moves only about every 0.5 s** (2026-12-28). In a
+  probe that posted a move every 1.5 s it was 386-389 ms late each time, and an
+  event tap saw the same moves after 0-15 ms. A stroke of 13 steps that waited for
+  the counter took 6.5 s from down to hold, and wand-cast found each of its films
+  standing still. With the tap, 13 steps took 0.2 s.
 - Rule: **a helper that posts a synthetic event stays alive until the
-  window server has taken it.** `capsule-click` waits for each event's
-  counter after posting it (exit 4 after 10 s), and facet-edit checks its
-  exit status, so a lost click is reported as the lab's failure instead
-  of a verdict on the app. When no menu follows a delivered click,
-  facet-edit names which side lost it from facet's trace.
+  window server has taken it.** `capsule-click` waits until its own event tap, at
+  the head of the HID events, has seen each event (exit 4 after 10 s), and
+  facet-edit checks its exit status, so a lost click is reported as the lab's
+  failure instead of a verdict on the app. When no menu follows a delivered
+  click, facet-edit names which side lost it from facet's trace.
 - **The helper rides the share, not the image.** Baked, a helper fix
   waits for the next bake. `verify.sh` compiles `helpers/click.swift` on
   the host (cached by source hash under `~/.tart/capsule-helpers/`) and
@@ -1375,6 +1421,15 @@ whose sender has exited is dropped (§A synthetic event needs its sender alive).
 None was: 18 drags of a window by its title bar and 18 double-clicks on it all
 took effect, 10 of each beside six busy loops in the guest, and the guest's log
 has no `Sender is prohibited from synthesizing events` line.
+
+### A window drag on macOS 27 (glance, t-66tn, 2026-12-28)
+
+**A drag of a window by its title bar ends 1 pt short to the right and down in a
+macOS 27.3 guest.** glance's panel went from (580,128) to (619,187) for a drag by
+40,60, and to (540,68) for one by -40,-60. TextEdit's window also moved 59 pt for
+60, in three drags of three. In the macOS 26.5 guest the same drag of the panel
+moves it by the full 60, with the same `capsule-click`. So `glance-panel.sh` takes
+both places.
 
 ### Still unproven
 

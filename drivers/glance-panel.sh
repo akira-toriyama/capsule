@@ -161,7 +161,9 @@ drive() {
   fits titled || return 1
   say "titled — window title, rendered fixture, at --at, Calculator still in front"
   vm "$CLICK" drag left "$((AT_X + 200)),$((AT_Y + 16))" "$((AT_X + 160)),$((AT_Y + 76))" >/dev/null
-  ax_wait glance titled-moved 5 "^AXWindow.* at ($((AT_X - 40)),$((AT_Y + 60)))" || {
+  # A drag to the right or down ends 1 pt short in a macOS 27 guest, TextEdit's
+  # too (docs/design.md §A window drag on macOS 27).
+  ax_wait glance titled-moved 5 -E "^AXWindow.* at \($((AT_X - 40)),($((AT_Y + 59))|$((AT_Y + 60)))\)" || {
     fail "titled: a drag on the title bar did not move the panel by -40,60 (see $ART/titled-moved.txt)"
     return 1
   }

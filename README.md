@@ -38,10 +38,10 @@ can silently evict your other VMs.
 ## Recipe, not image (ship both, recipe is the source of truth)
 
 The **recipe** — `provision/*.sh` + `packer/base.pkr.hcl` — is the
-diffable, reviewable, reproducible source. The baked ~27 GB image is a
+diffable, reviewable, reproducible source. The baked ~30 GB image is a
 **disposable local cache** (`tart export` → `.tvm`); it is never
 committed and not pushed to a registry by default (`tart push` has no
-layer reuse, so every re-bake would re-upload ~27 GB —
+layer reuse, so every re-bake would re-upload it whole —
 [cirruslabs/tart#771](https://github.com/cirruslabs/tart/issues/771)).
 This is the family north star applied to VMs: a pushed image is a
 *stale brew-snapshot*; the recipe is the *source*.
@@ -59,7 +59,7 @@ This is the family north star applied to VMs: a pushed image is a
 the racked profiles.
 
 ```
-make bake                 # rare:  vanilla -> consented capsule-base, zero touches
+make bake                 # rare:  vanilla -> consented capsule-base-27, zero touches
 make verify PROFILE=wand  # daily: host build -> clone -> drive -> assert -> destroy
 ```
 
@@ -69,6 +69,16 @@ read-only share in a `--no-graphics` VM, drives it
 (wand: `capsule-click` middle-clicks the tome open), asserts, captures
 the pixels, and destroys the clone — no consent prompts, no host
 windows, nothing typed by hand.
+
+The guest runs macOS 27. `MACOS=26` picks the macOS 26 guest, for `make verify`
+and for every other target:
+
+```
+make verify PROFILE=wand MACOS=26
+```
+
+The verdict names the macOS version and the image, and so does `guest.txt` in the
+artifacts of the run.
 
 A profile builds `origin/main` of its app, fetched at the start of each run.
 To verify anything else, leave the profile alone and set a variable:

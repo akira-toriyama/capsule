@@ -5,11 +5,21 @@
 # can't run on a hosted macOS runner). `make verify` is the DAILY op and
 # is nearly free (APFS copy-on-write clone).
 
-# macOS 26 floor; vanilla suffices (gate-proven). NB: no trailing
-# comments on assignments — make would keep the spaces in the value.
-BASE    ?= ghcr.io/cirruslabs/macos-tahoe-vanilla:latest
-IMAGE   ?= capsule-base
-PROFILE ?= wand
+# The macOS of the guest, 27 or 26: it picks both the image that a bake starts
+# from and the one that it makes. The tags are versions, so that a bake
+# next month starts from the same macOS. vanilla suffices (gate-proven). NB: no
+# trailing comments on assignments — make would keep the spaces in the value.
+MACOS    ?= 27
+BASE_27  := ghcr.io/cirruslabs/macos-golden-gate-vanilla:27.3
+IMAGE_27 := capsule-base-27
+BASE_26  := ghcr.io/cirruslabs/macos-tahoe-vanilla:26.5
+IMAGE_26 := capsule-base
+BASE     ?= $(BASE_$(MACOS))
+IMAGE    ?= $(IMAGE_$(MACOS))
+PROFILE  ?= wand
+ifeq ($(IMAGE),)
+$(error MACOS is 27 or 26, not '$(MACOS)')
+endif
 
 # A bare clone/pull auto-prunes the OCI cache (100 GB LRU) and could
 # evict your other VMs, capsule-base included. Never let the loop do that.
@@ -20,6 +30,7 @@ help:
 	@echo "capsule targets:"
 	@echo "  make bake                 # RARE/LOCAL: build the baked image from the recipe"
 	@echo "  make verify PROFILE=wand  # DAILY: build -> clone -> :ro share -> drive -> delete"
+	@echo "  … MACOS=26                # the macOS 26 guest, for any target (default: $(MACOS))"
 	@echo "  make export / make import # move the image registry-free via a .tvm file"
 	@echo "  (no 'push' target by design — see docs/design.md, tart#771)"
 	@echo ""
