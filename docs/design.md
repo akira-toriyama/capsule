@@ -1177,16 +1177,18 @@ clone, two turns of each, 2026-12-23).
 `wand-cast` draws a cast with the right button and checks which rule it
 fired. `wand` opens the tome in each of its looks and checks what AX lists.
 Both also film every look, so that two builds of wand can be compared by eye.
-`wand-cast` judges two things in its films, and nothing judges the rest. It
-counts the pixels of the fire burst and the fire decal around the release and
-checks that both leave (t-ppa0). In the film of the stroke down it checks the
-trail, the badge and the names on the cards (t-jjag, below).
+`wand-cast` judges two things in its films, and nothing judges the rest: the
+fire burst and the fire decal come at the release and leave (t-ppa0), and in the
+film of the stroke down the trail, the badge and the names on the cards are there
+and leave (t-jjag). Both are below.
 
 `film` in `verify.sh` runs a snippet in the guest while `capsule-watch film`
 records one region of the display, everything but the pointer. `capsule-click
 drag` prints a mark at the time the window server took the button-down, each
 turn, the hold and the button-up. `film` keeps the PNG that was on screen a
-chosen number of milliseconds after a mark.
+chosen number of milliseconds after a mark. Given a box, it adds two marks of its
+own, `drawn` when something came to the box and `bare` when that had left, and
+says for how long the guest was paused before each.
 
 - **The conditions are in the repo.** They are the fixture, the tables that a
   look adds to it, the strokes, the region, and an empty white TextEdit window
@@ -1217,8 +1219,10 @@ chosen number of milliseconds after a mark.
   of a name, the sides of the trail, the icon in the badge. A bare place is 100%
   white, and a card without its name 0%. Where the badge is missing, the trail
   that starts under it leaves 96%. The names stand for the cards, because a
-  card's blur alone fills as many pixels as the whole card. 1.5 s after the
-  release each place has to be 100% white.
+  card's blur alone fills as many pixels as the whole card. After the release
+  each place has to be 100% white again, within 1.5 s. An overlay that left later
+  passes only if it left within 0.8 s, not counting the time that the guest was
+  paused.
 
   | wand | trail | badge | the four names |
   |---|---|---|---|
@@ -1226,6 +1230,17 @@ chosen number of milliseconds after a mark.
   | 9e42476, trail and names hidden | 100% | 42% | 0% each |
   | 9e42476, cards and badge hidden | 56% | 96% | 100% each |
 
+- **The fire effects are judged by when they came and left.** An effect has to be
+  drawn within 300 ms of the release, not counting the time that the guest was
+  paused. From then on, a burst has 1 s to leave and a decal 3.3 s. The pictures
+  to compare are picked by `drawn` and `bare`. The first one of a burst differs
+  from the bare window in at least 500 px. A decal, 1.5 s after it was drawn,
+  differs in at least 200 px from the bare window, and from the decal 0.4 s before
+  it is gone, because it fades.
+- **A take that fails is repeated only if the guest was paused in it**, for the
+  overlay and for the fire effects, three takes at most. A loaded host runs the
+  guest's CPUs late, and wand waits with the rest of the guest: at load averages
+  of 60 to 120 a burst came up to 1.4 s after the release (t-asq0, 2026-12-29).
 - **TextEdit can be on screen before it answers AX.** In one run wand's question
   about the window under the first stroke failed (`copyElementAtPosition failed
   … err=-25204`), and the rule did not fire (t-zcdp, 2026-12-24). A TextEdit
