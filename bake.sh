@@ -93,7 +93,8 @@ if tart get "$OUT" >/dev/null 2>&1; then
   tart delete "$OUT"
 fi
 mkdir -p artifacts
-PACKER_LOG="artifacts/bake-packer.log"
+# By image: two bakes of one checkout can wait side by side, and each reads its own.
+PACKER_LOG="artifacts/bake-packer-$OUT.log"
 until packer build \
   -var "vm_base_name=${BASE}" \
   -var "vm_name=${OUT}" \

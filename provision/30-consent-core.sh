@@ -181,11 +181,11 @@ open_pane() {
 WRAPPER=/usr/libexec/sshd-keygen-wrapper
 # fill_path — type the path in the "Go to" field, and read back what the field holds,
 # until that is the path. The way back is the guest's clipboard, as nothing in the
-# ssh context can read the field before the first grant. It starts empty, so a copy
-# that did not happen never reads as the path.
+# ssh context can read the field before the first grant. It starts empty, as it still
+# holds the path of the grant before: a copy that did not happen must not read as it.
 fill_path() {
   local held
-  sshvm "pbcopy </dev/null"
+  sshvm "pbcopy </dev/null" || return 1
   for _ in 1 2 3; do
     vncc key alt-a pause 0.3 type "$WRAPPER" pause 1.5 key alt-a pause 0.3 key alt-c pause 0.5
     held="$(sshvm pbpaste)"
