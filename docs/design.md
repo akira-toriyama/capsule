@@ -914,6 +914,42 @@ average 30-108 on 12 cores, two VMs up):
   goes when `verify.sh` deletes the clone, so run with `CAPSULE_KEEP=1` and
   read this boot only (`sudo log show --last boot`).
 
+### A typed key hides the cursor (t-0602, 2026-12-29)
+
+**The first pointer event after a typed key must stay where the pointer is, or
+SwiftUI on macOS 27 gives the app no hover.** An app hides the cursor at a typed
+key until the mouse moves. While it is hidden, SwiftUI on macOS 27 starts no
+hover, although AppKit still gets every move. A gate that types and then hovers
+could therefore fail with nothing wrong in the app. So `capsule-click` starts every
+move, click, drag and turn of the wheel with a move to where the pointer is.
+
+Measured with a small app in clones of both images, a SwiftUI text field over three
+rows with `onHover`. In each trial the pointer rested on a row, `capsule-click`
+typed two letters, and the events of the table followed:
+
+| guest | first event after the keys | cursor shown | hover on the next row |
+|---|---|---|---|
+| 27.3 | a move to where the pointer is, then one to the row | 10 of 10 | 10 of 10 |
+| 27.3 | the same, with the keys typed over VNC | 3 of 3 | 3 of 3 |
+| 27.3 | a move to another place, 1 to 160 pt away | 0 of 8 | 0 of 8 |
+| 27.3 | the same, with the keys typed over VNC | 0 of 2 | 0 of 2 |
+| 26.5 | a move to where the pointer is, then one to the row | 3 of 3 | 3 of 3 |
+| 26.5 | a move to another place | 0 of 4 | 4 of 4 |
+
+- **After a first move to another place, nothing that was tried showed the cursor**:
+  a second move to the same place, a turn of the wheel, `IOHIDPostEvent`, a move
+  over VNC (once each or more). After one more typed key, the first event counts
+  again.
+- **How the move is posted makes no difference.** Deltas, the session's event tap,
+  four event sources, 20 to 40 small steps, `CGWarpMouseCursorPosition` and
+  `CGDisplayMoveCursorToPoint` all left the cursor hidden, once each.
+- **A move over VNC is no substitute.** It showed the cursor in 1 of 2 trials, and
+  only a profile with `vnc = true` has it.
+- **facet-edit fails without the first event.** Its step 3 types a filter and
+  right-clicks a row. With facet e1c9ed8, whose sill 13.4.0 takes the row from the
+  hover, the same build failed there with the `capsule-click` of 84d015b and passed
+  with this one. facet logged `tagEdit pointer over build` only in the run that passed.
+
 ### A fresh clone's login, and an app's first exec (t-sqky, 2026-12-15)
 
 Measured by a probe on the host Mac: two clones of capsule-base, one
