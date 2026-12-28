@@ -25,6 +25,7 @@
 # major version needs its own `ask_<version>` below.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. provision/boot.sh
 
 IMG="${1:?usage: 30-consent-core.sh <image-name> <ssh-private-key>}"
 KEY="${2:?usage: 30-consent-core.sh <image-name> <ssh-private-key>}"
@@ -52,35 +53,16 @@ mkdir -p artifacts
 # setting, and so does every clone of it.
 tart set "$IMG" --display 1024x768px --no-display-refit
 
-RUNLOG="$(mktemp -t capsule-consent)"
-tart run "$IMG" --no-graphics --vnc-experimental >"$RUNLOG" 2>&1 &
-TART_PID=$!
-cleanup() { kill "$TART_PID" 2>/dev/null || true; }
-trap cleanup EXIT
+# --no-clipboard: fill_path reads a field through the guest's clipboard, which tart
+# joins with the one of the host in a guest that runs its agent.
+start_vm "$IMG" "$KEY" --vnc-experimental --no-clipboard
 PROBE="$(mktemp -d -t capsule-consent)/probe.png"
-
-VNC_URL=""
-for _ in $(seq 1 30); do
-  VNC_URL="$(grep -oE 'vnc://:[^@]+@127\.0\.0\.1:[0-9]+' "$RUNLOG" | head -1 || true)"
-  [ -n "$VNC_URL" ] && break
-  sleep 2
-done
+# vnc://:<password>@127.0.0.1:<port>, new at each start of the VM.
+VNC_URL="$(grep -oE 'vnc://:[^@]+@127\.0\.0\.1:[0-9]+' "$RUNLOG" | head -1 || true)"
 [ -n "$VNC_URL" ] || { echo "consent: no VNC URL from tart run: $(tail -n 3 "$RUNLOG")" >&2; exit 1; }
 VNC_PASS="${VNC_URL#vnc://:}"; VNC_PASS="${VNC_PASS%%@*}"
 VNC_PORT="${VNC_URL##*:}"
 
-IP=""
-for _ in $(seq 1 60); do
-  IP="$(tart ip "$IMG" 2>/dev/null || true)"
-  [ -n "$IP" ] && nc -z -w 2 "$IP" 22 2>/dev/null && break
-  sleep 3
-done
-[ -n "$IP" ] || { echo "consent: VM never became SSH-reachable" >&2; exit 1; }
-
-sshvm() {
-  ssh -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-      -o LogLevel=ERROR "admin@$IP" "$@"
-}
 GUEST_OS="$(sshvm sw_vers -productVersion)"
 echo "consent: $IMG runs macOS $GUEST_OS"
 

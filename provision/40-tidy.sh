@@ -22,6 +22,7 @@
 # not tidy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. provision/boot.sh
 
 IMG="${1:?usage: 40-tidy.sh <image-name> <ssh-private-key>}"
 KEY="${2:?usage: 40-tidy.sh <image-name> <ssh-private-key>}"
@@ -31,24 +32,7 @@ export TART_NO_AUTO_PRUNE=1
 say() { echo "tidy: $*"; }
 die() { echo "tidy: $*" >&2; exit 1; }
 
-RUNLOG="$(mktemp -t capsule-tidy)"
-tart run "$IMG" --no-graphics >"$RUNLOG" 2>&1 &
-TART_PID=$!
-cleanup() { kill "$TART_PID" 2>/dev/null || true; }
-trap cleanup EXIT
-
-SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
-          -o LogLevel=ERROR -o ConnectTimeout=5 -o BatchMode=yes)
-IP=""
-for _ in $(seq 1 60); do
-  kill -0 "$TART_PID" 2>/dev/null || die "tart run died — $RUNLOG"
-  IP="$(tart ip "$IMG" 2>/dev/null || true)"
-  [ -n "$IP" ] && ssh -n "${SSH_OPTS[@]}" "admin@$IP" true 2>/dev/null && break
-  IP=""
-  sleep 3
-done
-[ -n "$IP" ] || die "$IMG never ran an ssh command — $RUNLOG"
-sshvm() { ssh -n "${SSH_OPTS[@]}" "admin@$IP" "$1"; }
+start_vm "$IMG" "$KEY"
 
 # `--last boot`: the previous boot's pass is still in the log, and on a
 # second run within 10 min `--last 10m` read it as this login's.
