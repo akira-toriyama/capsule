@@ -83,12 +83,18 @@ echo "bake: compiled helpers/ax-dump.swift -> .build/"
 echo "bake: baking $OUT from $BASE (headless — no host windows)"
 tart pull "$BASE"
 packer init packer/base.pkr.hcl
-# -force: a recipe that cannot be re-run is not a recipe. The previous
-# image of the same name is replaced (VMs are disposable by policy);
-# clone it first if you want a fallback while re-baking.
+# A recipe that cannot be re-run is not a recipe: the previous image of this
+# name goes (VMs are disposable by policy). Clone it first if you want a
+# fallback while re-baking. `packer build -force` does not do it: the tart plugin
+# (1.21.0) has no use for the flag, and its `tart clone` refuses a name that is
+# taken (tart 2.42.0). What a refused start leaves, the plugin deletes.
+if tart get "$OUT" >/dev/null 2>&1; then
+  echo "bake: replacing the image $OUT"
+  tart delete "$OUT"
+fi
 mkdir -p artifacts
 PACKER_LOG="artifacts/bake-packer.log"
-until packer build -force \
+until packer build \
   -var "vm_base_name=${BASE}" \
   -var "vm_name=${OUT}" \
   -var "ssh_pubkey=${PUBKEY}" \
