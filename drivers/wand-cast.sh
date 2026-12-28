@@ -76,8 +76,6 @@ first_stroke() {
 # wand can stand still for half a second in the middle of a stroke, and a film
 # of that shows another moment than its names say. So a hold whose picture is
 # older than the hold itself is taken again, as is a stroke that wand dropped.
-# A film that stands still after the release is not: that is also what a burst
-# that never shows looks like.
 look() {
   local name="$1" tables="$2" stroke="$3" pattern="$4" hold="$5" take; shift 5
   { cat "$FIXTURE"; printf '\n%s\n' "$tables"; } | reconfig 'controller: reload \(' || return 1
@@ -120,25 +118,59 @@ overlay_parts() {
   fi
 }
 
-# changed_at_end <picture> <picture> — how many of the 100x100 px around END
-# differ between two pictures of the fire effects. END is at 420,230 in a film.
+# changed_at_end <picture> <picture> — how many pixels of AT_END differ between
+# two pictures of the fire effects.
+AT_END=370,180,100,100   # around END, which is at 420,230 in a film
 changed_at_end() {
   local found
-  found="$(pixels changed "$ART/fire-$1.png" "$ART/fire-$2.png" 370,180,100,100)" && echo "${found% *}"
+  found="$(pixels changed "$ART/fire-$1.png" "$ART/fire-$2.png" "$AT_END")" && echo "${found% *}"
 }
 
-# fire_effects — each effect is there, and both have left the same bare window.
-# The two baseline films had 1676 and 1865 px of burst, 918 and 1056 of decal.
-fire_effects() {
-  local burst decal fading left
-  burst="$(changed_at_end burst-up300 burst-up1000)" && decal="$(changed_at_end decal-up1500 decal-up3300)" \
-    && fading="$(changed_at_end decal-up1500 decal-up2600)" && left="$(changed_at_end burst-up1000 decal-up3300)" \
-    || { fail "the pictures of the fire effects cannot be read (see $ART/fire-*.png)"; return 1; }
-  if [ "$burst" -ge 500 ] && [ "$decal" -ge 200 ] && [ "$fading" -ge 200 ] && [ "$left" = 0 ]; then
-    say "the fire burst ($burst px) and the fire decal ($decal px) were drawn at the release, and left"
-  else
-    fail "the fire effects around the release: $burst px of burst (at least 500), $decal px of decal and $fading px of it fading (at least 200 each), $left px left over (0; see $ART/fire-*.png)"
-  fi
+# fire_effect <name> <tables> <ms> "<pick> <pick> <px>[;…]" <mark>±<ms>… — save
+# the fixture plus <tables>, film the effect of one stroke until it has left, and
+# judge it. It is drawn within 300 ms of the release, and leaves within <ms> of
+# that. At END, the two pictures of each triple differ by at least <px> pixels.
+#
+# The pictures are picked by when the effect came and left (`drawn`, `bare`), not
+# by the release. A loaded Mac runs the guest's CPUs late, and wand waits with the
+# rest of the guest: at load averages of 60 to 120 a burst came 33 to 1373 ms
+# after the release, and wand's main thread was blocked for up to 1.2 s of that. The
+# marks of the drag were right to 10 ms (t-asq0, 2026-12-29).
+#
+# So the time that the guest was paused does not count in the 300 ms: without it,
+# 48 of 49 effects at such loads came within 300 ms, and the other one after 330.
+# A take is repeated only if the guest was paused in it. A long pause can hide a
+# whole burst: its clock starts before its first frame.
+fire_effect() {
+  local name="$1" tables="$2" life="$3" pairs="$4" take wrong="wand dropped each stroke" late before gone paused a b least px seen; shift 4
+  { cat "$FIXTURE"; printf '\n%s\n' "$tables"; } | reconfig 'controller: reload \(' || return 1
+  for take in 1 2 3; do
+    film "$name" "$REGION" "\"\$CLICK\" drag right $DOWN_RIGHT hold=0.2" "box=$AT_END" "$@" || return 1
+    recognised DR || continue
+    wrong="" seen=""
+    read -r late before < <(sed -nE 's/^box drawn (-?[0-9]+) ms after up, the guest paused for ([0-9]+) ms .*/\1 \2/p' "$ART/$name.film") || true
+    # The last line of the box spans the whole time from the release.
+    read -r gone paused < <(sed -nE 's/^box .* (-?[0-9]+) ms after up, the guest paused for ([0-9]+) ms .*/\1 \2/p' "$ART/$name.film" | tail -1) || true
+    if grep -q '^box not drawn' "$ART/$name.film"; then
+      wrong="nothing was drawn at the release"
+    elif grep -q '^box not bare' "$ART/$name.film"; then
+      wrong="it has not left"
+    elif [ $((late - before)) -gt 300 ]; then
+      wrong="it was drawn $late ms after the release (at most 300, and $before in which the guest was paused)"
+    elif [ $((gone - late)) -gt "$life" ]; then
+      wrong="it left $((gone - late)) ms after it was drawn (at most $life)"
+    else
+      while read -r a b least; do
+        px="$(changed_at_end "${name#fire-}-$a" "${name#fire-}-$b")" || { wrong="its pictures cannot be read"; break; }
+        seen+="$px px, "
+        [ "$px" -ge "$least" ] || wrong+="${wrong:+, }$px px between $a and $b (at least $least)"
+      done < <(tr ';' '\n' <<<"$pairs")
+    fi
+    [ -n "$wrong" ] || { say "$name (${seen%, }) was drawn $late ms after the release, and left"; return 0; }
+    [ "${paused:-0}" -gt 0 ] || break
+    say "$name: take $take, with the guest paused for $paused ms: $wrong"
+  done
+  fail "$name: $wrong (see $ART/$name.film, $ART/$name-*.png)"
 }
 
 drive() {
@@ -185,9 +217,13 @@ drive() {
 
   # --- the fire effects, with the overlay off -------------------------------
   local off=$'[cast.overlay]\nenabled = false\n'
-  look fire-burst "$off"$'[cast.fire.burst]\nkind = "burst"' "$DOWN_RIGHT" DR 0.2 up+60 up+150 up+300 up+600 up+1000
-  look fire-burst-wild "$off"$'[cast]\nintensity = "wild"\n[cast.fire.burst]\nkind = "burst"' "$DOWN_RIGHT" DR 0.2 up+150 up+300
-  look fire-decal "$off"$'[cast.fire.decal]\nkind = "ink-splatter"' "$DOWN_RIGHT" DR 0.2 up+200 up+1500 up+2600 up+3300
+  fire_effect fire-burst "$off"$'[cast.fire.burst]\nkind = "burst"' 1000 "drawn0 bare0 500" \
+    up+60 up+150 up+300 up+600 up+1000 drawn+0 bare+0
+  fire_effect fire-burst-wild "$off"$'[cast]\nintensity = "wild"\n[cast.fire.burst]\nkind = "burst"' 1000 "drawn0 bare0 500" \
+    up+150 up+300 drawn+0 bare+0
+  # A decal stays for 2 s and fades for 1 s.
+  fire_effect fire-decal "$off"$'[cast.fire.decal]\nkind = "ink-splatter"' 3300 "drawn1500 bare0 200;drawn1500 bare-400 200" \
+    up+200 up+1500 up+2600 up+3300 drawn+1500 bare-400 bare+0
 
   # --- the gate -------------------------------------------------------------
   app_log >"$ART/app.log"
@@ -199,7 +235,6 @@ drive() {
     fail "the drags did not fire the rules they draw (see $ART/fired.txt against $ART/fired-expected.txt, $ART/app.log)"
   fi
   overlay_parts
-  fire_effects
   say "$(find "$ART" -name 'cast-*.png' -o -name 'fire-*.png' | grep -c .) pictures: $(sed -nE 's/.*\.png ([0-9]+x[0-9]+ px, scale [0-9.]+),.*/\1/p' "$ART/cast-down.film" | head -1)"
 
   return 0
