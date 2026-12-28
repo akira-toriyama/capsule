@@ -347,7 +347,7 @@ func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
     print("ready")
 
     var times: [String: Double] = [:]
-    var answer: [String] = [], answered = box == nil
+    var answer: [String] = [], answered = box == nil, waited = 0.0
     func note(_ what: String, until end: Double) {
         guard let up = times["up"] else { return }
         answer.append(String(format: "box \(what) %.0f ms after up, the guest paused for %.0f ms of them",
@@ -380,8 +380,10 @@ func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
         let due = picks.compactMap { p in
             times[p.mark].map { $0 + p.ms / 1000 } ?? (box != nil && answered ? nil : .infinity)
         }.max() ?? 0
-        // A newer frame than the last pick means that none is on its way.
-        if answered, now > due, queue.sync(execute: { reel.newest }) >= due || now > due + deliveredWithin { break }
+        // A newer frame than the last pick means that none is on its way. The wait counts
+        // the turns of this loop: a pause of the guest brings no frame nearer.
+        if now > due { waited += 0.02 }
+        if answered, now > due, queue.sync(execute: { reel.newest }) >= due || waited > deliveredWithin { break }
         let late = picks.filter { (times[$0.mark] ?? .infinity) + $0.ms / 1000 > now }.map(\.name)
             + (answered ? [] : ["answer about the box"])
         guard now < limit || late.isEmpty else {
