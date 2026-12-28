@@ -257,10 +257,12 @@ surfaces() {
   look tome-pets 'theme = "system"' $'[tome.decoration]\nline-pets = ["chomp", "ghost"]' \
     "$(hover "$((AT_X + 60)) $(($(cut -d' ' -f2 <<<"$sort_") + 14))" child)" up+350 child+600 child+1100
   # Delete with the pets on their way: they keep to the edge of the smaller
-  # panel. Everything is 14 pt further in, for the pets' margin.
+  # panel. After 3 s they are on the lower edge, the one that moves: on the upper
+  # one, pets that went round the old edge would look the same. Everything is
+  # 14 pt further in, for the pets' margin.
   read -r ax ay < <(ax_centre "$list" '"Alpha"')
   look tome-pets-delete 'theme = "system"' $'[tome.decoration]\nline-pets = ["chomp", "ghost"]' \
-    "\"\$CLICK\" $((ax + 14)) $((ay + 14)) right; sleep 0.6; mark before; \"\$CLICK\" $((ax + 14 + DELETE_DX)) $((ay + 14 + DELETE_DY)) left; mark deleted" \
+    "sleep 3; \"\$CLICK\" $((ax + 14)) $((ay + 14)) right; sleep 0.6; mark before; \"\$CLICK\" $((ax + 14 + DELETE_DX)) $((ay + 14 + DELETE_DY)) left; mark deleted" \
     before+0 deleted+60 deleted+300 deleted+900 deleted+1700 deleted+2500
   look tome-shadow 'theme = "system"' $'[tome.decoration]\nshadow = true' "" up+600
   look tome-theme-dracula 'theme = "dracula"' "" "$(hover "$sort_" child)" up+350 child+600
