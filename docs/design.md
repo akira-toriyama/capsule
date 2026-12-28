@@ -1247,6 +1247,20 @@ says for how long the guest was paused before each.
   stopped with SIGSTOP during that stroke gives the same line and the same miss.
   The driver draws the first stroke again for this line in wand's log and for
   nothing else, three strokes at most.
+- **A stream can lose its first frame.** A film waits for a frame before it says
+  `ready`, and the screen can stand still until then. In a loaded guest that one
+  frame is sometimes lost on its way to the film, and the log says `Video sample
+  buffer missing SCStreamUpdateFrameStatus attachment`. In a macOS 26.5 guest with
+  8 busy loops, 3 of 640 streams lost it. So the film replaces a stream that has
+  sent no frame after 1 s, and each of the 3 then had one within 1.2 s of its
+  start (t-xwxh, 2026-12-29).
+- **A clone can stop sending anything to a stream.** A new process gets nothing
+  either, and `screencapture` still works. It was seen in two clones about 30 min
+  after their start: macOS 26 (2026-12-24), where replayd logged
+  `screenframeCount=0`, and macOS 27 (2026-12-27). The cause is not known. Age
+  alone is not it: a clone of each filmed at 30 and at 40 min. In the macOS 26
+  one, 25 killed streams and 200 blurred panels did not bring it about either
+  (2026-12-29). The error of `film` names `screencapture` for this case.
 - **Two clones can run at once.** `wand` and `wand-cast` are two profiles, so
   each has its own build directory, clone and artifacts.
 
