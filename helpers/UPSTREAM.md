@@ -16,11 +16,13 @@ gates still take from `click.swift`, and peekaboo's `--help` does not offer:
   its exit status (docs/design.md §A synthetic event needs its sender alive).
 - **A drag with corners and a hold**, that prints the time of each phase. The
   films pick their frames by these marks.
+- **Its moves show a cursor that a typed key has hidden** (docs/design.md §A typed
+  key hides the cursor).
 - **It does not depend on the image.** `verify.sh` ships it over the share, so
   a gate sends the same events to an image with peekaboo 3.9.4 and to one with
   4. The flags of peekaboo's `click`, `drag` and `type` changed between the two.
 
-Delete it when peekaboo has the first two.
+Delete it when peekaboo has the first three.
 
 ## `window-place.swift` — KEEP while peekaboo gives up on a loaded host
 

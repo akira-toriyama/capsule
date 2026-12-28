@@ -137,7 +137,14 @@ func post(_ event: CGEvent?) {
 // Move first: wand anchors on the cursor position at button-down, and a
 // bare down at a point the cursor never visited is not the flow we want
 // to verify.
+//
+// The first event stays where the pointer is. A typed key hides the cursor
+// until the mouse moves, and SwiftUI on macOS 27 gives an app no hover
+// meanwhile. The window server shows the cursor again when the first move after
+// the key goes nowhere. After one that goes elsewhere, no event that was tried
+// showed it (docs/design.md, "A typed key hides the cursor").
 func moveTo(_ pt: CGPoint) {
+    post(.mouseMoved, nil, at: CGEvent(source: nil)?.location ?? pt)
     post(.mouseMoved, nil, at: pt)
     usleep(120_000)
 }
