@@ -232,9 +232,9 @@ drive() {
   hugged start "$EDIT_PID" || { app_log >"$ART/app.log"; fail "1. the ring never hugged TextEdit (see $ART/start.frames, $ART/app.log)"; return 1; }
   local x y w h lag
   read -r x y w h < <(rect_of start)
-  # The recording outlasts the drag: peekaboo exits before the last moves land.
-  follow drag "$EDIT_PID" 5 "PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false $PB drag \
-    --from-coords $((x + w / 2)),$((y + 14)) --to-coords $((x + w / 2 + 40)),$((y + 114)) --duration 1500 --steps 60 >/dev/null"
+  # The recording outlasts the drag: the window can still move after the release.
+  follow drag "$EDIT_PID" 5 "'$CLICK' drag left \
+    $((x + w / 2)),$((y + 14)) $((x + w / 2 + 40)),$((y + 114)) over=1.5 >/dev/null"
   # How long the ring took to reach each position the window had.
   lag="$(awk -v p="$GLOW_PAD" '
     NF != 9 || $2 == "-" { next }

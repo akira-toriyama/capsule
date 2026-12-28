@@ -11,7 +11,7 @@
 # Two phases, gated by DEGRADE_PHASE (default probe):
 #   probe — launch, seed windows, summon the tree, dump AX + snap. No input.
 #           Read the artifacts to learn the real header geometry.
-#   drag  — the probe, then a peekaboo drag from a lower workspace header to a
+#   drag  — the probe, then a drag from a lower workspace header to a
 #           point DEGRADE_DY pt above the first header's top edge, then a
 #           second AX dump. The assert compares window membership across the
 #           two dumps.
@@ -90,9 +90,8 @@ drive() {
   say "drag: header2 ($from_x,$from_y) -> ($to_x,$to_y) = ${DY}pt above header1 top ($fy)"
   echo "from=($from_x,$from_y) to=($to_x,$to_y) header1_top=$fy dy=$DY" >"$ART/drag-aim.txt"
 
-  pb drag --from-coords "$from_x,$from_y" --to-coords "$to_x,$to_y" \
-          --duration 900 --steps 30 >"$ART/drag.out" 2>&1 \
-    || say "peekaboo drag returned non-zero (see $ART/drag.out)"
+  vm "$CLICK" drag left "$from_x,$from_y" "$to_x,$to_y" over=0.9 >"$ART/drag.out" 2>&1 \
+    || say "lab: capsule-click drag returned non-zero (see $ART/drag.out)"
   sleep 3
 
   ax_dump facet tree-ax-after || {

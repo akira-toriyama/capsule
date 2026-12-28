@@ -47,7 +47,7 @@ PUBKEY="$(cat "$KEY.pub")"
 
 # peekaboo install dir on the host (whole dir → @rpath dylibs ride along).
 PEEKABOO_BIN="$(command -v peekaboo)" || {
-  echo "bake: peekaboo not found on host — brew install steipete/tap/peekaboo" >&2
+  echo "bake: peekaboo not found on host — brew install openclaw/tap/peekaboo" >&2
   exit 3
 }
 PEEKABOO_DIR="$(dirname "$(dirname "$(readlink -f "$PEEKABOO_BIN")")")"
@@ -59,7 +59,7 @@ PEEKABOO_DIR="$(dirname "$(dirname "$(readlink -f "$PEEKABOO_BIN")")")"
 # the bake loudly, not silently change what PASS means. Bumping is a
 # deliberate act: update the pin, re-run `make verify` for every
 # profile, and re-read docs/design.md's peekaboo claims.
-PEEKABOO_PIN="3.9.4"
+PEEKABOO_PIN="4.11.1"
 PEEKABOO_VER="$("$PEEKABOO_BIN" --version 2>/dev/null | awk '{print $2; exit}')"
 [ "$PEEKABOO_VER" = "$PEEKABOO_PIN" ] || {
   echo "bake: host peekaboo is '${PEEKABOO_VER:-unreadable}' but the recipe pins $PEEKABOO_PIN" >&2

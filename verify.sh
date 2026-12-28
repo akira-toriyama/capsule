@@ -480,19 +480,22 @@ resend() {
 vmput() { resend "copy $1 to the clone" scp -q "${SSH_OPTS[@]}" "$1" "admin@$IP:$2"; }
 vmget() { resend "copy $1 from the clone" scp -q "${SSH_OPTS[@]}" "admin@$IP:$1" "$2"; }
 
-# peekaboo runs in its own process, with its visual feedback off. Without
-# PEEKABOO_NO_REMOTE it starts `peekaboo daemon`, which keeps running for 300 s
-# after the last command and can take 1-2.6 of the clone's 4 cores meanwhile
-# (docs/design.md §The peekaboo daemon).
+# peekaboo reads the grants and places windows, with commands that 3.9.4 and
+# 4.11.1 both take: which one runs is up to the image. It runs in its own process,
+# with its visual feedback off. Without PEEKABOO_NO_REMOTE it starts `peekaboo
+# daemon`, which keeps running for 300 s after the last command and can take 1-2.6
+# of the clone's 4 cores meanwhile (docs/design.md §The peekaboo daemon).
 pb()    { vm env PEEKABOO_NO_REMOTE=1 PEEKABOO_VISUAL_FEEDBACK=false "$PB" "$@"; }
 click() { vm "$CLICK" "$1" "$2" "${3:-middle}"; }
 
-# keys <peekaboo type args> — type into the app in front. A peekaboo error is
-# the lab's, not the app's: it is said, with its output in $ART/keys.err, so
-# that the step that fails next is not read as the app's failure.
+# keys <word>|--return|--escape — type into the app in front, with capsule-click.
+# An error is the lab's, not the app's: it is said, with its output in
+# $ART/keys.err, so that the step that fails next is not read as the app's failure.
 keys() {
-  pb type "$@" >/dev/null 2>>"$ART/keys.err" \
-    || say "lab: peekaboo type $* failed (see $ART/keys.err)"
+  local how=(type "$1")
+  case "$1" in --return) how=(key 36) ;; --escape) how=(key 53) ;; esac
+  vm "$CLICK" "${how[@]}" 2>>"$ART/keys.err" \
+    || say "lab: capsule-click ${how[*]} failed (see $ART/keys.err)"
 }
 
 # press <key>… — one after the other on the VM's own keyboard, for a profile
@@ -659,8 +662,7 @@ snap() { # snap <artifact-name>
   [ "$TIER" = "screenshot" ] || { say "snap $1 skipped (verify-tier=$TIER)"; return 0; }
   local size=0
   for _ in $(seq 1 12); do
-    pb image --mode screen --path "/tmp/snap-$1.png" >/dev/null 2>&1 \
-      && vmget "/tmp/snap-$1.png" "$ART/$1.png" || return 1
+    screen "$1" 2>/dev/null || return 1
     size="$(stat -f%z "$ART/$1.png" 2>/dev/null || echo 0)"
     [ "$size" -ge "$SNAP_MIN_BYTES" ] && return 0
     sleep 3
