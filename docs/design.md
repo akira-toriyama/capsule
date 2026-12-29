@@ -1188,9 +1188,10 @@ restarted after it.
 - **An app that the loop launches has no record of its own.** facet's preview updated the
   one of `sshd-keygen-wrapper`, and raised no alert in a clone of a new image. In a clone of
   `capsule-base-pk3` it raised one, which names facet.
-- **The record tells at once, and the alert can be late.** Where the alert came,
-  `LastAlerted` held the time of the capture as soon as `screencapture` had returned. The
-  alert was up 1 to 9 s later. So a record that was used after the boot of the clone, and
+- **The record tells at once, and the alert can be late.** Where the alert came, one write
+  set both dates to the time of the capture while the capture still ran, so no reader sees
+  one without the other (7 of 7 captures by `screencapture` and `film`, on 26.5 and 27.3).
+  The alert was up 0.4 to 9 s later. So a record that was used after the boot of the clone, and
   not alerted after it, means that no alert will come, however loaded the host is.
 - **The capture that raises the alert succeeds.** `screencapture` exits 0 with a whole
   picture, also from the image of 147 days.
