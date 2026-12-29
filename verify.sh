@@ -513,7 +513,7 @@ press() {
 }
 # screen <artifact-name> — the whole screen, in $ART/<name>.png. Taken in the
 # guest: a picture from the VNC server can be minutes old (docs/design.md §Keys
-# over VNC). The first one raises the alert of answer_capture_alert.
+# over VNC). The first one can raise the alert of answer_capture_alert.
 screen() { vm /usr/sbin/screencapture -x "/tmp/$1.png" && vmget "/tmp/$1.png" "$ART/$1.png"; }
 pixels() { "$VNC_PYTHON" helpers/pixels.py "$@"; }
 
@@ -784,19 +784,39 @@ backdrop() {
     || fail "lab: TextEdit's window is not at $* (see $ART/backdrop-ax.txt, $ART/backdrop.out)"
 }
 
-# answer_capture_alert — the first capture of a clone makes macOS ask about
-# it 5-20 s later, in an alert that takes the front and covers the middle of
-# the screen. One click on Allow answers it for the rest of the clone's life
-# (docs/design.md §Pixels and motion as a gate). At a load average of 135 on the
-# host it came more than 73 s after the capture, once the driver had gone on
-# without it, and it took the front from Calculator (2026-12-23). macOS 27.3
-# asks nothing: 5 clones waited 90 s each for it, one of them after a capture by
-# the app itself, and no later picture shows it (2026-12-27).
+# answer_capture_alert — after the first capture of a clone, answer the alert in
+# which macOS asks about it, if there is one. The alert takes the front and covers
+# the middle of the screen, 1-20 s after the capture; at a load average of 135 on
+# the host it came after more than 73 s, once the driver had gone on without it,
+# and it took the front from Calculator (2026-12-23). One click on Allow answers
+# it for the rest of the clone's life (docs/design.md §Pixels and motion as a
+# gate).
+#
+# Whether macOS asks is decided at the capture, before the alert is up, and
+# replayd writes that down. It asks for a client that it has no record of, and for
+# the ssh context once the image is 30 days old (docs/design.md §The record of the
+# capture alert). So the loop reads the record, and waits only for an alert that
+# is due.
+CAPTURE_RECORD='Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist'
+# capture_not_asked — a client has captured since the clone booted, and macOS has
+# asked about none. Exit 1 also when there is no capture yet, or no record that
+# can be read: the caller then goes on looking for the alert.
+capture_not_asked() {
+  vmsh "date -u -r \$(sysctl -n kern.boottime | sed -E 's/.* sec = ([0-9]+),.*/\1/') '+%F %T'
+        plutil -p \"\$HOME/$CAPTURE_RECORD\"" >"$ART/capture-record.txt" 2>&1 || return 1
+  awk 'NR == 1 {boot = $0}
+       /ApprovalLastUsed"/    && $3 " " $4 >= boot {used = 1}
+       /ApprovalLastAlerted"/ && $3 " " $4 >= boot {asked = 1}
+       END {exit !(used && !asked)}' "$ART/capture-record.txt"
+}
 answer_capture_alert() {
-  local x y
-  [[ "$GUEST" = "macOS 26."* ]] || return 0
-  ax_wait UserNotificationCenter capture-alert 45 'title="Allow"' || {
-    say "lab: no capture alert within 90 s of the first capture"
+  local x y up=""
+  for _ in $(seq 1 45); do
+    ax_wait UserNotificationCenter capture-alert 1 'title="Allow"' && { up=1; break; }
+    ! capture_not_asked || return 0
+  done
+  [ -n "$up" ] || {
+    say "lab: no capture alert within 90 s of the first capture (see $ART/capture-record.txt)"
     return 0
   }
   read -r x y < <(ax_centre "$ART/capture-alert.txt" 'title="Allow"')

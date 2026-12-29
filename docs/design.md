@@ -532,11 +532,17 @@ image of the same name. Both were closed in one pass:
     make bake                                    # EXIT=0, packer 46 s
     make verify PROFILE=wand                     # EXIT=0
 
-`-force` replaced `capsule-base` cleanly, `provision/30-consent-core.sh`
-granted Accessibility + Screen Recording unattended over VNC, and the
-fresh clone of the *rebuilt* base passed the whole wand loop — tome
-panel open, AX listing Alpha / Beta / Sort, a 1.2 MB composited
-screenshot. So a lost image now costs ~4 minutes, not a re-derivation.
+In that run `-force` replaced `capsule-base` cleanly,
+`provision/30-consent-core.sh` granted Accessibility + Screen Recording
+unattended over VNC, and the fresh clone of the *rebuilt* base passed the
+whole wand loop — tome panel open, AX listing Alpha / Beta / Sort, a 1.2 MB
+composited screenshot. So a lost image now costs ~4 minutes, not a
+re-derivation.
+
+With tart 2.42.0, `-force` replaces nothing: the tart plugin of packer (1.21.0)
+has no use for the flag, and `tart clone` refuses a name that is taken. So
+`bake.sh` deletes the image of that name before packer starts (capsule#77), and a
+clone made beforehand is the only fallback.
 
 Two method notes worth keeping:
 
@@ -743,7 +749,8 @@ section editors) measured two things the AX-only profiles never hit:
   `sshd-session` responsible) makes replayd show "com.apple.sshd-session is
   requesting to bypass the system private window picker and directly access
   your screen and audio" (Allow / Open System Settings) through
-  UserNotificationCenter. The baked Screen Recording grant does not stop it.
+  UserNotificationCenter. The baked Screen Recording grant does not stop it, and
+  the age of the image decides whether it comes (§The record of the capture alert).
   The alert becomes the active app, so an app that hides its windows on
   deactivate loses them, and a key sent then never reaches the app. Gate
   runs 3, 4 and 5 lost a key or the editor 11, 12 and 16 s after the step-1
@@ -1148,6 +1155,53 @@ perch, facet-isolate), all of which passed.
 | facet, facet-grid, facet-rail, facet-isolate, facet-degrade, facet-edit | facet 075793b | PASS each |
 | facet-shell | facet 075793b | FAIL at 4b only: the DnD prediction veil stays after the drop, facet main's bug that facet t-yv9m fixes (its run 4 on main failed the same step alone) |
 
+### The record of the capture alert (t-kvmn, 2026-12-29)
+
+**The age of the image decides whether macOS asks about the captures of a clone.**
+At the first capture, macOS asks when the image was baked 31 days before, and does not
+when it was baked 29 days before. `answer_capture_alert` therefore reads what replayd
+wrote down about the capture, and waits only for an alert that is due.
+
+replayd keeps the record in `~/Library/Group
+Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist`: for each client, among
+others, `kScreenCaptureApprovalLastUsed` and `kScreenCaptureApprovalLastAlerted`. The last
+step of `provision/30-consent-core.sh` takes a screenshot, so an image holds a record for
+`/usr/libexec/sshd-keygen-wrapper` with both dates at its bake. Each cell was measured
+once or more, in clones of macOS 26.5 (25F71) and 27.3 (26C62), and "none" means no alert
+within 22 to 40 s:
+
+| record before the capture | 26.5 | 27.3 |
+|---|---|---|
+| both dates 1 day old (an image baked the day before) | none | none |
+| both dates 29 days old | none | not measured |
+| both dates 31 days old | alert | alert |
+| both dates 147 days old (`capsule-base-pk3`) | alert | no such image |
+| last alert 31 days old or more, last use 1 day old or less | none | none |
+| no record | alert | alert |
+
+The dates of 29 and 31 days were written into the record of a clone, with replayd
+restarted after it.
+
+- **`screencapture` and a ScreenCaptureKit stream count alike.** With a fresh record,
+  neither `screencapture` nor `capsule-watch film` raised the alert. In a clone of
+  `capsule-base-pk3` each of them did.
+- **An app that the loop launches has no record of its own.** facet's preview updated the
+  one of `sshd-keygen-wrapper`, and raised no alert in a clone of a new image. In a clone of
+  `capsule-base-pk3` it raised one, which names facet.
+- **The record tells at once, and the alert can be late.** Where the alert came,
+  `LastAlerted` held the time of the capture as soon as `screencapture` had returned. The
+  alert was up 1 to 9 s later. So a record that was used after the boot of the clone, and
+  not alerted after it, means that no alert will come, however loaded the host is.
+- **The capture that raises the alert succeeds.** `screencapture` exits 0 with a whole
+  picture, also from the image of 147 days.
+- **replayd reads the file once.** What is written into it after the first capture of a
+  clone is lost, unless replayd is killed (`killall -9`, as root). A capture within the
+  next seconds then fails, until launchd has started replayd again.
+
+A driver that types or clicks after a capture calls `answer_capture_alert` even when no
+run shows an alert: an image that raises none in its first weeks raises one in every clone
+a month after its bake.
+
 ### Pixels and motion as a gate (halo-ring, t-shsj, 2026-12-22)
 
 `halo-ring` checks what halo draws and when. A screenshot over ssh cannot:
@@ -1164,8 +1218,8 @@ window and its overlay.
 - **One click on Allow ends the capture alert for the clone.** The alert of
   §Keys into an app that takes key came 5-20 s after the first capture.
   After the click it did not come back in 7 min and 18 further captures in
-  the same VM. The driver takes one capture first, waits for the alert and
-  answers it. The alert does not move halo's ring: halo logged the app
+  the same VM. The driver takes one capture first, and then answers the alert if
+  one is due (§The record of the capture alert). The alert does not move halo's ring: halo logged the app
   switch and stayed on its window.
 - **A new frame is not a repaint.** ScreenCaptureKit delivered up to 60
   `.complete` frames a second while no sample changed. `capsule-watch`
