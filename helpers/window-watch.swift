@@ -208,11 +208,15 @@ func watchPixels(pid: pid_t, seconds: Double, points: [(x: Int, y: Int)]) async 
     // While <pid> has no window on the display, the stream sends nothing at all, as in
     // a clone that sends no stream anything. halo's ring is gone when its return is
     // recorded (macOS 27.3, 2026-12-29).
-    func due() -> Bool { shows(pid, on: display.frame) }
+    var shown = false   // at any look, so also when the window has gone again
+    func due() -> Bool {
+        let now = shows(pid, on: display.frame)
+        shown = shown || now
+        return now
+    }
     let stream = try await startStream(filter, config, to: sampler, on: queue, within: firstWithin, due: due)
     print("ready")
     let end = Date().timeIntervalSince1970 + seconds
-    var shown = false
     while case let left = end - Date().timeIntervalSince1970, left > 0 {
         if !shown, !queue.sync(execute: { sampler.started }) { shown = due() }
         try await Task.sleep(nanoseconds: UInt64(min(left, 0.05) * 1e9))
@@ -267,6 +271,7 @@ func watchFrames(pid: pid_t, target: pid_t, seconds: Double) {
 // MARK: - film
 
 let drawnWithin = 5.0, bareWithin = 10.0   // s after `up` and after `drawn`
+
 struct Pick {
     let mark: String, ms: Double
     init?(_ arg: String) {
