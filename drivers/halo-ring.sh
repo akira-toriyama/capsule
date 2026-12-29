@@ -50,17 +50,20 @@ HALO_PID="" CALC_PID="" EDIT_PID=""
 
 # watch_ring <name> <seconds> <guest-snippet> <x,y>… — record the points into
 # $ART/<name>.px with `capsule-watch pixels`, and run the snippet in the guest
-# 0.3 s after the recording is live.
+# 0.3 s after the recording is live. A recording that fails says why in the last
+# line of the file, and it is the lab's failure unless halo is gone.
 watch_ring() {
   local name="$1" secs="$2" snippet="$3"; shift 3
-  vmsh "f=/tmp/$name.px; '$SHARE/capsule-watch' pixels $HALO_PID $secs $* >\$f 2>&1 &
-        for i in \$(seq 100); do grep -q ready \$f && break; sleep 0.05; done
+  vmsh "f=/tmp/$name.px; '$SHARE/capsule-watch' pixels $HALO_PID $secs $* >\$f 2>&1 & w=\$!
+        while kill -0 \$w 2>/dev/null && ! grep -q ready \$f; do sleep 0.05; done
         sleep 0.3; $snippet
         wait; cat \$f" >"$ART/$name.px" 2>"$ART/$name.err"
-  grep -q '^end ' "$ART/$name.px" || {
-    fail "$name: the recording did not finish (see $ART/$name.px, $ART/$name.err)"
-    return 1
-  }
+  grep -q '^end ' "$ART/$name.px" && return 0
+  if [ "$(vmsh "kill -0 $HALO_PID 2>/dev/null || echo gone")" = gone ]; then
+    fail "$name: halo ended (see $ART/$name.px)"
+  else
+    fail "lab: $name: the recording did not finish: $(tail -n 1 "$ART/$name.px") (see $ART/$name.px, $ART/$name.err)"
+  fi
 }
 
 # follow <name> <target-pid> <seconds> [<guest-snippet>] — the same for
@@ -211,7 +214,7 @@ corner() { printf '%d,%d %d,%d %d,%d' $(($1 - 2)) $(($2 - 2)) $(($1 - 4)) $(($2 
 cpu() { resend "read halo's CPU time" cpu_of "$HALO_PID" "$1" | tail -n 1; }
 
 drive() {
-  stage_helper window-watch.swift capsule-watch || { fail "no capsule-watch"; return 1; }
+  stage_helper window-watch.swift capsule-watch || { fail "lab: no capsule-watch"; return 1; }
 
   # Two windows of two apps, side by side, both clear of each other's ring.
   open_calculator || return 1
@@ -220,7 +223,7 @@ drive() {
   CALC_PID="$(vm pgrep -x Calculator)" EDIT_PID="$(vm pgrep -x TextEdit)"
   # Any process with a window raises the alert, so halo need not be up yet.
   vm "$SHARE/capsule-watch" pixels "$CALC_PID" 1 0,0 >"$ART/first-capture.px" 2>&1 \
-    || { fail "capsule-watch cannot capture (see $ART/first-capture.px)"; return 1; }
+    || { fail "lab: capsule-watch cannot capture: $(tail -n 1 "$ART/first-capture.px") (see $ART/first-capture.px)"; return 1; }
   launch_and_wait "/Contents/MacOS/halo" "halo" "halo up" || return 1
   HALO_PID="$(vm pgrep -f '[/]Contents/MacOS/halo')"
   answer_capture_alert || return 1

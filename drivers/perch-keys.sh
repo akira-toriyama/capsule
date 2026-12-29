@@ -91,8 +91,8 @@ red_miss() {
     $(sed -E 's/.* ([0-9]+),([0-9]+),.*/\1 \2/' "$ART/keypad.spots" | awk '{ print $1 + 12 "," $2 + 1 }') \
     >"$ART/miss.px" 2>"$ART/miss.err" &
   pid=$!
-  # `ready` is not enough: once, no sample had come when the miss was over.
-  poll 30 grep -qE "( $PILL){$pills}\$" "$ART/miss.px" || { fail "lab: 3. miss: no sample shows the $pills pills (see $ART/miss.px, $ART/miss.err)"; return 1; }
+  # Longer than `firstWithin` of capsule-watch, so its error is here by then.
+  poll 30 grep -qE "( $PILL){$pills}\$" "$ART/miss.px" || { fail "lab: 3. miss: no sample shows the $pills pills: $(tail -n 1 "$ART/miss.err") (see $ART/miss.px, $ART/miss.err)"; return 1; }
   press 9
   ended overlay "$1" "3. miss" || return 1
   vm pkill -x capsule-watch || { fail "lab: 3. miss: the recording ended before the mode (see $ART/miss.px, $ART/miss.err)"; return 1; }
