@@ -13,6 +13,10 @@
 //     <epoch seconds> <RRGGBB of point 1> <RRGGBB of point 2> …
 //   Points are CG GLOBAL points (origin top-left), as in capsule-ax-dump.
 //   Over black, a translucent pixel reads as its colour times its alpha.
+//   macOS sends the first frame once <pid> has a window on the screen, and that
+//   frame prints a line. So `end 0` means that <pid> showed no window. A window
+//   without a frame is an error: nothing was looked at. If <pid> has a window at
+//   the start, <seconds> count from the first frame.
 // frames — poll the window list and print a line whenever a frame changed:
 //     <epoch seconds> <x y w h of <target-pid>'s front layer-0 window>
 //                     <x y w h of <pid>'s front window, any layer>
@@ -41,7 +45,7 @@
 // run from one that died. Times are wall-clock, the clock of the family's
 // log lines.
 //
-//   exit: 0 done · 1 no such window / capture refused / no such pick · 2 usage
+//   exit: 0 done · 1 no such window / capture refused / no frame / no such pick · 2 usage
 
 import AppKit
 import CoreMedia
@@ -70,17 +74,76 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let wallOffset = Date().timeIntervalSince1970 - CMClockGetTime(CMClockGetHostTimeClock()).seconds
 func stamp(_ hostSeconds: Double) -> String { String(format: "%.3f", hostSeconds + wallOffset) }
 
+// MARK: - streams
+
+/// s that `pixels` waits for its first frame: five streams, the last for 5 s.
+let firstWithin = 20.0
+
+/// s after a frame was drawn. A screen that stands still sends no newer frame, so
+/// the end waits this long for a late one. On a loaded host the latest came after
+/// 0.49 s (t-asq0, 2026-12-29).
+let deliveredWithin = 1.0
+
+/// What to do when no stream sends anything, not even that nothing changed.
+let noStream = ": macOS sends no capture stream anything in this clone, and a new stream does not help."
+    + " `screencapture -x -R<x,y,w,h> <file>.png` still takes pictures there, with every app in them;"
+    + " in a new clone a stream works again"
+
+protocol Watcher: SCStreamOutput, SCStreamDelegate {
+    /// Whether the stream sent anything: it says many times a second that nothing changed.
+    var alive: Bool { get }
+    /// Whether a frame came.
+    var started: Bool { get }
+}
+
+/// A stream that has sent its first frame. On a loaded guest ScreenCaptureKit can
+/// lose that one on its way here ("Video sample buffer missing
+/// SCStreamUpdateFrameStatus attachment" in the log), and a screen that stands
+/// still sends no other one. So a stream without a frame is replaced, each time
+/// after twice the wait, since a slow one is not a lost one (t-xwxh, 2026-12-29).
+/// Without a frame it comes back only when `due` says that none is to be expected.
+func startStream(_ filter: SCContentFilter, _ config: SCStreamConfiguration, to watcher: some Watcher,
+                 on queue: DispatchQueue, within seconds: Double,
+                 due: () -> Bool = { true }) async throws -> SCStream {
+    func start() async throws -> SCStream {
+        let stream = SCStream(filter: filter, configuration: config, delegate: watcher)
+        try stream.addStreamOutput(watcher, type: .screen, sampleHandlerQueue: queue)
+        try await stream.startCapture()
+        return stream
+    }
+    let limit = Date().timeIntervalSince1970 + seconds
+    var stream = try await start()
+    var patience = 1.0, replaceAt = Date().timeIntervalSince1970 + patience
+    while !queue.sync(execute: { watcher.started }), due() {
+        let now = Date().timeIntervalSince1970
+        guard now < limit else {
+            die(1, "no frame within \(seconds) s" + (queue.sync { watcher.alive } ? "" : noStream))
+        }
+        if now > replaceAt {
+            try? await stream.stopCapture()
+            stream = try await start()
+            patience *= 2
+            replaceAt = Date().timeIntervalSince1970 + patience
+        }
+        try await Task.sleep(nanoseconds: 10_000_000)
+    }
+    return stream
+}
+
 // MARK: - pixels
 
-final class Sampler: NSObject, SCStreamOutput, SCStreamDelegate {
+final class Sampler: NSObject, Watcher {
     let points: [(x: Int, y: Int)]
     var printed = 0
+    private(set) var alive = false
+    var started: Bool { printed > 0 }
     private var last = ""
 
     init(points: [(x: Int, y: Int)]) { self.points = points }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer,
                 of type: SCStreamOutputType) {
+        alive = true
         // Only .complete frames carry an image. They also come when another
         // app draws, so a frame by itself does not mean that <pid> repainted.
         guard type == .screen,
@@ -112,6 +175,18 @@ final class Sampler: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
+/// Whether <pid> has a window that shows on the display.
+func shows(_ pid: pid_t, on display: CGRect) -> Bool {
+    let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                          kCGNullWindowID) as? [[String: Any]] ?? []
+    return rows.contains { row in
+        guard row[kCGWindowOwnerPID as String] as? pid_t == pid, row[kCGWindowAlpha as String] as? Double != 0,
+              let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds) else { return false }
+        return frame.intersects(display)
+    }
+}
+
 func watchPixels(pid: pid_t, seconds: Double, points: [(x: Int, y: Int)]) async throws {
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
     guard let app = content.applications.first(where: { $0.processID == pid }),
@@ -130,13 +205,32 @@ func watchPixels(pid: pid_t, seconds: Double, points: [(x: Int, y: Int)]) async 
     config.queueDepth = 8
     let sampler = Sampler(points: points)
     let queue = DispatchQueue(label: "capsule-watch")
-    let stream = SCStream(filter: filter, configuration: config, delegate: sampler)
-    try stream.addStreamOutput(sampler, type: .screen, sampleHandlerQueue: queue)
-    try await stream.startCapture()
+    // While <pid> has no window on the display, the stream sends nothing at all, as in
+    // a clone that sends no stream anything. halo's ring is gone when its return is
+    // recorded (macOS 27.3, 2026-12-29).
+    var shown = false   // at any look, so also when the window has gone again
+    func due() -> Bool {
+        let now = shows(pid, on: display.frame)
+        shown = shown || now
+        return now
+    }
+    let stream = try await startStream(filter, config, to: sampler, on: queue, within: firstWithin, due: due)
     print("ready")
-    try await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+    let end = Date().timeIntervalSince1970 + seconds
+    while case let left = end - Date().timeIntervalSince1970, left > 0 {
+        if !shown, !queue.sync(execute: { sampler.started }) { shown = due() }
+        try await Task.sleep(nanoseconds: UInt64(min(left, 0.05) * 1e9))
+    }
+    if shown, !queue.sync(execute: { sampler.started }) {
+        try await Task.sleep(nanoseconds: UInt64(deliveredWithin * 1e9))
+    }
     try await stream.stopCapture()
-    queue.sync { print("end \(sampler.printed)") }
+    queue.sync {
+        guard sampler.started || !shown else {
+            die(1, "no frame, though pid \(pid) had a window on the screen" + (sampler.alive ? "" : noStream))
+        }
+        print("end \(sampler.printed)")
+    }
 }
 
 // MARK: - frames
@@ -177,14 +271,6 @@ func watchFrames(pid: pid_t, target: pid_t, seconds: Double) {
 // MARK: - film
 
 let drawnWithin = 5.0, bareWithin = 10.0   // s after `up` and after `drawn`
-/// s after a frame was drawn. A screen that stands still sends no newer frame, so
-/// the film waits this long for a late one. On a loaded host the latest came after
-/// 0.49 s (t-asq0, 2026-12-29).
-let deliveredWithin = 1.0
-
-/// What to do when no stream sends anything, not even that nothing changed.
-let noStream = ": macOS sends no capture stream anything in this clone, and a new stream does not help."
-    + " `screencapture -x -R<x,y,w,h> <file>.png` still takes pictures there; a new clone films again"
 
 struct Pick {
     let mark: String, ms: Double
@@ -225,14 +311,14 @@ final class Pauses: @unchecked Sendable {
 }
 
 /// The frames of a region, each kept only if it differs from the one before.
-final class Reel: NSObject, SCStreamOutput, SCStreamDelegate {
+final class Reel: NSObject, Watcher {
     struct Frame { let time: Double, width: Int, height: Int, bgra: Data, boxDiffers: Bool }
     private(set) var frames: [Frame] = []
     /// When the newest frame was drawn, kept or not. Frames come in order, so every
     /// earlier one is here.
     private(set) var newest = 0.0
-    /// Whether the stream sent anything: it says 30 times a second that nothing changed.
     private(set) var alive = false
+    var started: Bool { !frames.isEmpty }
     private let box: CGRect?
     init(box: CGRect?) { self.box = box }
 
@@ -317,33 +403,9 @@ func film(seconds: Double, region: CGRect, prefix: String, marksPath: String,
     config.queueDepth = 8
     let reel = Reel(box: box), pauses = Pauses()
     let queue = DispatchQueue(label: "capsule-watch")
-    func start() async throws -> SCStream {
-        let stream = SCStream(filter: filter, configuration: config, delegate: reel)
-        try stream.addStreamOutput(reel, type: .screen, sampleHandlerQueue: queue)
-        try await stream.startCapture()
-        return stream
-    }
     let limit = Date().timeIntervalSince1970 + seconds
-    var stream = try await start()
-    // The first frame is the state before anything the caller does. On a loaded
-    // guest ScreenCaptureKit can lose it on its way here ("Video sample buffer missing
-    // SCStreamUpdateFrameStatus attachment" in the log), and a screen that stands
-    // still sends no other one. So a stream without a frame is replaced, each time
-    // after twice the wait, since a slow one is not a lost one (t-xwxh, 2026-12-29).
-    var patience = 1.0, replaceAt = Date().timeIntervalSince1970 + patience
-    while queue.sync(execute: { reel.frames.isEmpty }) {
-        let now = Date().timeIntervalSince1970
-        guard now < limit else {
-            die(1, "no frame within \(seconds) s" + (queue.sync { reel.alive } ? "" : noStream))
-        }
-        if now > replaceAt {
-            try? await stream.stopCapture()
-            stream = try await start()
-            patience *= 2
-            replaceAt = Date().timeIntervalSince1970 + patience
-        }
-        try await Task.sleep(nanoseconds: 10_000_000)
-    }
+    // The first frame is the state before anything the caller does.
+    let stream = try await startStream(filter, config, to: reel, on: queue, within: seconds)
     print("ready")
 
     var times: [String: Double] = [:]
