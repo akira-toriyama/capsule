@@ -221,11 +221,13 @@ surfaces() {
     && assert_labels "$ART/tome-labeled-toolbar.txt" "the labeled toolbar's folder did not open its child panel" '"By Name"' '"By Date"'
 
   # --- DnD sort: Alpha onto the lower half of Beta ----------------------------
+  # 4 pt above the lower edge: the edge itself is already the next row, which
+  # draws the insertion line at its own top.
   # The first drag of a process can take over half a second to draw itself.
   local ax ay bx by bw bh
   read -r ax ay <<<"$alpha"; read -r bx by bw bh <<<"$beta"
   look tome-dnd 'theme = "system"' "" \
-    "\"\$CLICK\" drag left $ax,$ay $ax,$((ay + 10)) $((ax + 20)),$((by + bh)) hold=2 | sed 's/down/grab/; s/up/drop/'" \
+    "\"\$CLICK\" drag left $ax,$ay $ax,$((ay + 10)) $((ax + 20)),$((by + bh - 4)) hold=2 | sed 's/down/grab/; s/up/drop/'" \
     hold+1800 drop+800
   alpha=$(ax_frame "$ART/tome-dnd.txt" '"Alpha"') && beta=$(ax_frame "$ART/tome-dnd.txt" '"Beta"') || { fail "a row went missing in the DnD sort (see $ART/tome-dnd.txt)"; return 1; }
   if [ "$(cut -d' ' -f2 <<<"$alpha")" -gt "$(cut -d' ' -f2 <<<"$beta")" ]; then
@@ -239,7 +241,7 @@ surfaces() {
   read -r ax ay < <(ax_centre "$ART/tome-child.txt" '"By Name"')
   read -r _ by _ bh < <(ax_frame "$ART/tome-child.txt" '"By Date"')
   look tome-child-dnd 'theme = "system"' "" \
-    "$(hover "$sort_" child) sleep 0.6; \"\$CLICK\" drag left $ax,$ay $ax,$((ay + 10)) $((ax + 20)),$((by + bh)) hold=1 | sed 's/down/grab/; s/up/drop/'; sleep 1; \
+    "$(hover "$sort_" child) sleep 0.6; \"\$CLICK\" drag left $ax,$ay $ax,$((ay + 10)) $((ax + 20)),$((by + bh - 4)) hold=1 | sed 's/down/grab/; s/up/drop/'; sleep 1; \
      $(hover "$bell" away) sleep 0.6; $(hover "$sort_" again)" drop+600 away+400 again+600
   ax=$(ax_frame "$ART/tome-child-dnd.txt" '"By Name"') && bx=$(ax_frame "$ART/tome-child-dnd.txt" '"By Date"') \
     || { fail "a row went missing in the child panel's DnD sort (see $ART/tome-child-dnd.txt)"; return 1; }
