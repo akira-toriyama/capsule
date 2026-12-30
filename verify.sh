@@ -62,9 +62,7 @@ PROFILE="${2:-}"
 [ -n "$BASE" ] && [ -n "$PROFILE" ] || {
   echo "usage: verify.sh <base-image> <profile.toml>" >&2; exit 2; }
 [ -f "$PROFILE" ] || { echo "verify: no such profile: $PROFILE" >&2; exit 2; }
-SLOT_WAIT="${CAPSULE_SLOT_WAIT:-1200}"
-[[ "$SLOT_WAIT" =~ ^(0|[1-9][0-9]*)$ ]] || {
-  echo "verify: CAPSULE_SLOT_WAIT is a number of seconds, not '$SLOT_WAIT'" >&2; exit 2; }
+. provision/start-refused.sh verify
 [[ "${CAPSULE_NAME:-x}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || {
   echo "verify: CAPSULE_NAME is letters, digits, '.', '_' and '-', not '$CAPSULE_NAME'" >&2; exit 2; }
 if [ "${CAPSULE_NO_BUILD:-}" = 1 ]; then
@@ -335,37 +333,16 @@ RUN_FLAGS=(--no-graphics)
 start_vm() {
   tart run "$VM" "${RUN_FLAGS[@]}" --dir="capsule:$STAGE:ro" >"$RUNLOG" 2>&1 &
   TART_PID=$!
-  RUN_T0=$SECONDS
 }
 
-# tart_run_ended — `tart run` exited before the clone answered. With both
-# VM slots taken, wait and start it again; any other reason ends the run.
-# The refused start is the only check that cannot race: a `tart list`
-# before the start missed a slot that another session took during the
-# build (t-e794). The message is tart's (2.30.6), and it names only the
-# VMs that tart runs.
-SLOT_T0=""
+# tart_run_ended — `tart run` exited before the clone answered: start it again, or
+# end the run.
 tart_run_ended() {
-  local holders left
+  local rc=0
   TART_PID=""   # it has exited; cleanup must not signal its old pid
-  grep -q 'The number of VMs exceeds the system limit' "$RUNLOG" || {
-    echo "verify: tart run died — the end of $RUNLOG:" >&2
-    tail -n 5 "$RUNLOG" | sed 's/^/        /' >&2
-    exit 1; }
-  holders="$(sed -n 's/.*(other running VMs: \(.*\)).*/\1/p' "$RUNLOG")"
-  [ -n "$holders" ] || holders="VMs that tart does not list"
-  [ -n "$SLOT_T0" ] || {
-    SLOT_T0=$SECONDS
-    say "no free VM slot, taken by: $holders — waiting up to $SLOT_WAIT s (CAPSULE_SLOT_WAIT)"; }
-  left=$((SLOT_WAIT - (SECONDS - SLOT_T0)))
-  [ "$left" -gt 0 ] || {
-    echo "verify: no free VM slot within $SLOT_WAIT s (CAPSULE_SLOT_WAIT), taken by: $holders" >&2
-    CAPSULE_KEEP=""   # a clone that never booted holds nothing to look at
-    exit 3; }
-  # Short, to win the slot from a session that polls `tart list` every 10 s:
-  # with 15 s here, one start every 19 s, two waits of 1200 s got none of the
-  # slots that came free (2026-12-22).
-  sleep $((left < 2 ? left : 2))
+  start_refused "tart run" "$RUNLOG" || rc=$?
+  [ "$rc" != 3 ] || CAPSULE_KEEP=""   # a clone that never booted holds nothing to look at
+  [ "$rc" = 0 ] || exit "$rc"
   start_vm
 }
 
@@ -404,7 +381,6 @@ while [ "$TRIES" -lt 60 ]; do
   TRIES=$((TRIES + 1))
   IP="$(tart ip "$VM" 2>/dev/null || true)"
   if [ -n "$IP" ]; then
-    [ -z "$SLOT_T0" ] || { say "got a VM slot after $((RUN_T0 - SLOT_T0)) s"; SLOT_T0=""; }
     SSH_ERR="$(ssh -n -o BatchMode=yes -o ConnectTimeout=5 "${SSH_OPTS[@]}" "admin@$IP" true 2>&1)" \
       && { SSH_UP=1; break; }
     printf '%s %s\n' "$(date +%T)" "${SSH_ERR:-ssh failed with no message}" >>"$ART/ssh-wait.log"
@@ -415,6 +391,7 @@ done
 [ -n "$SSH_UP" ] || {
   echo "verify: $VM never ran an ssh command${SSH_ERR:+ (last error: $SSH_ERR)} — $RUNLOG" >&2
   exit 1; }
+start_ran
 say "clone up at $IP"
 if [ "$VNC" = true ]; then
   # vnc://:<password>@127.0.0.1:<port>, new at each start of the VM.

@@ -103,12 +103,9 @@ until packer build \
   -var "axdump_bin=.build/capsule-ax-dump" \
   packer/base.pkr.hcl >"$PACKER_LOG" 2>&1
 do
-  slot_refused "$PACKER_LOG" || {
-    echo "bake: packer failed — the end of $PACKER_LOG:" >&2
-    tail -n 20 "$PACKER_LOG" >&2
-    exit 1; }
+  start_refused packer "$PACKER_LOG" || exit $?
 done
-slot_taken
+start_ran
 echo "bake: packer is done ($PACKER_LOG)"
 
 # stage <script> [<script that follows it>…] — a step that exits 3 (no VM slot, or
