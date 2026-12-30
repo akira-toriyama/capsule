@@ -51,7 +51,7 @@ start_refused() {
   sleep $((left < 2 ? left : 2))
   START_T=$SECONDS
 }
-# start_ran — the VM ran. The next start has all its time and tries again.
+# start_ran — the VM ran. The next start gets the full wait and all its tries.
 start_ran() {
   [ -z "$SLOT_T0" ] || echo "$START_WHO: got a VM slot after $((START_T - SLOT_T0)) s"
   SLOT_T0="" START_FAILS=0
