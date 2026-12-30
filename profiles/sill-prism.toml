@@ -7,7 +7,8 @@
 # This profile is the t-c4pv measurement: peekaboo 3.9.4 reported
 # `ui_elements: 0` for prism on 2026-08-04, and prism's AX was not at
 # fault (docs/design.md). PASS here = capsule-ax-dump reads prism's SwiftUI
-# gallery, closing the "prism is unverifiable headlessly" premise.
+# gallery, closing the "prism is unverifiable headlessly" premise, and
+# the gallery fits the display.
 #
 # Style: taplo's default (one space around `=`, comments on their own
 # line). The fleet's taplo CI enforces it.
@@ -67,8 +68,7 @@ fixture-dest = ".config/prism/config.toml"
 
 # PRISM_WINDOW_W/H are prism's own screenshot seams: the default
 # 1120x820 x uiScale(1.5) window would overflow the pinned 1024x768
-# guest display. AX would not care, but the bonus screenshot should
-# frame the gallery.
+# guest display, and the driver fails a window that does.
 launch-env = [
   "PRISM_CONFIG=/Users/admin/.config/prism/config.toml",
   "PRISM_WINDOW_W=1000",
